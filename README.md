@@ -59,7 +59,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for implementation details and 
 ```powershell
 # 1. Create and activate a virtual environment
 py -3.11 -m venv .venv
-.\\.venv\\Scripts\\Activate.ps1
+.\.venv\Scripts\Activate.ps1
 
 # 2. Install dependencies
 python -m pip install --upgrade pip
@@ -143,23 +143,23 @@ See [docs/API.md](docs/API.md) for request and response examples.
 Upload a document:
 
 ```bash
-curl -X POST http://127.0.0.1:8000/documents/upload \\
+curl -X POST http://127.0.0.1:8000/documents/upload \
   -F "file=@sample-contract.pdf"
 ```
 
 Search its indexed text:
 
 ```bash
-curl -X POST http://127.0.0.1:8000/search \\
-  -H "Content-Type: application/json" \\
+curl -X POST http://127.0.0.1:8000/search \
+  -H "Content-Type: application/json" \
   -d '{"query":"termination notice period","limit":5}'
 ```
 
 Ask a question:
 
 ```bash
-curl -X POST http://127.0.0.1:8000/chat/ask \\
-  -H "Content-Type: application/json" \\
+curl -X POST http://127.0.0.1:8000/chat/ask \
+  -H "Content-Type: application/json" \
   -d '{"question":"How much notice is required before termination?","top_k":5}'
 ```
 
