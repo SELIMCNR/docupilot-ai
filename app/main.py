@@ -1,0 +1,131 @@
+"""FastAPI entry point for DocuPilot AI."""
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import FastAPI, File, HTTPException, UploadFile, status
+from fastapi.responses import JSONResponse
+
+from app.config import Settings, settings as default_settings
+from app.db import Database
+from app.schemas import AskRequest, CompareRequest, SearchRequest
+from app.services.compare import compare_documents
+from app.services.documents import DocumentError, ingest_document, remove_document
+from app.services.llm import LLMProviderError
+from app.services.retrieval import answer_question, search_documents
+
+
+def _public_document(record: dict[str, Any], duplicate: bool = False) -> dict[str, Any]:
+    return {
+        "id": record["id"],
+        "filename": record["filename"],
+        "media_type": record["media_type"],
+        "size_bytes": record["size_bytes"],
+        "page_count": record["page_count"],
+        "uploaded_at": record["uploaded_at"],
+        "extracted_chars": record["extracted_chars"],
+        "chunk_count": record.get("chunk_count", 0),
+        "duplicate": duplicate,
+    }
+
+
+def create_app(app_settings: Settings | None = None) -> FastAPI:
+    current_settings = app_settings or default_settings
+    db = Database(current_settings.database_path)
+    db.initialize()
+    current_settings.storage_path.mkdir(parents=True, exist_ok=True)
+
+    application = FastAPI(
+        title="DocuPilot AI",
+        description="Document intelligence API with source-grounded retrieval and comparison.",
+        version="0.1.0",
+        openapi_url="/openapi.json",
+        docs_url="/docs",
+        redoc_url="/redoc",
+    )
+    application.state.settings = current_settings
+    application.state.db = db
+
+    @application.exception_handler(DocumentError)
+    async def document_error_handler(request, exc: DocumentError):
+        return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+    @application.get("/", tags=["system"])
+    async def root():
+        return {"name": "DocuPilot AI", "version": "0.1.0", "docs": "/docs"}
+
+    @application.get("/health", tags=["system"])
+    async def health():
+        result = db.health()
+        if result["status"] != "ok":
+            raise HTTPException(status_code=503, detail="Database integrity check failed.")
+        return result
+
+    @application.post("/documents/upload", status_code=status.HTTP_201_CREATED, tags=["documents"])
+    async def upload_document(file: UploadFile = File(...)):
+        filename = file.filename or "document"
+        content = await file.read(current_settings.max_upload_bytes + 1)
+        await file.close()
+        record, duplicate = ingest_document(
+            db=db,
+            settings=current_settings,
+            filename=filename,
+            content=content,
+            content_type=file.content_type,
+        )
+        response = _public_document(record, duplicate=duplicate)
+        return JSONResponse(status_code=200 if duplicate else 201, content=response)
+
+    @application.get("/documents", tags=["documents"])
+    async def list_documents():
+        return [_public_document(item) for item in db.list_documents()]
+
+    @application.get("/documents/{document_id}", tags=["documents"])
+    async def get_document(document_id: str):
+        record = db.get_document(document_id)
+        if not record:
+            raise HTTPException(status_code=404, detail="Document not found.")
+        return _public_document(record)
+
+    @application.delete("/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["documents"])
+    async def delete_document(document_id: str):
+        if not remove_document(db, document_id):
+            raise HTTPException(status_code=404, detail="Document not found.")
+        return None
+
+    @application.post("/search", tags=["retrieval"])
+    async def search(request: SearchRequest):
+        if request.document_ids:
+            missing = [document_id for document_id in request.document_ids if not db.get_document(document_id)]
+            if missing:
+                raise HTTPException(status_code=404, detail="One or more selected documents were not found.")
+        results = search_documents(db, request.query, request.limit, request.document_ids)
+        return {"query": request.query, "result_count": len(results), "results": results}
+
+    @application.post("/chat/ask", tags=["retrieval"])
+    async def ask(request: AskRequest):
+        try:
+            return answer_question(db, request.question, request.top_k, current_settings)
+        except LLMProviderError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    @application.post("/documents/compare", tags=["analysis"])
+    async def compare(request: CompareRequest):
+        if request.first_document_id == request.second_document_id:
+            raise HTTPException(status_code=400, detail="Choose two different documents to compare.")
+        try:
+            return compare_documents(db, request.first_document_id, request.second_document_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="One or both documents were not found.") from exc
+
+    @application.get("/reports/{report_id}", tags=["analysis"])
+    async def get_report(report_id: str):
+        report = db.get_report(report_id)
+        if not report:
+            raise HTTPException(status_code=404, detail="Report not found.")
+        return report
+
+    return application
+
+
+app = create_app()

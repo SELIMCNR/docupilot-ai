@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Runtime data and uploaded documents
+/data/*
+!/data/uploads/
+!/data/reports/
+/data/uploads/*
+/data/reports/*
+!/data/uploads/.gitkeep
+!/data/reports/.gitkeep
+
+# Local IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Generated artifacts
+*.log
+.coverage
+htmlcov/

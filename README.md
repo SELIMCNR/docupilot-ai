@@ -1,62 +1,204 @@
 # DocuPilot AI
 
-An AI-powered document intelligence workspace built with Python, FastAPI, SQLite FTS5 and Streamlit.
+**An AI-powered document intelligence workspace with source-grounded retrieval, full-text search, document comparison, and an optional OpenAI-compatible LLM provider.**
 
-**Download the complete source package:** [DocuPilot-AI-v0.1.0.zip](./DocuPilot-AI-v0.1.0.zip)
+DocuPilot AI is a local-first portfolio project for learning and demonstrating practical AI application development. It ingests PDF, TXT, and Markdown documents, preserves page-level source metadata, indexes text with SQLite FTS5, retrieves relevant passages, and returns explicit citations. When no LLM provider is configured, it switches to retrieval-only mode and shows source excerpts instead of pretending to generate an AI answer.
 
-The ZIP contains the runnable project, application source, tests, Docker files, GitHub Actions CI, API and architecture documentation, and setup instructions.
+> **Status:** Early portfolio release (`0.1.0`). The core API, ingestion, lexical retrieval, comparison, UI, and automated tests are implemented. Semantic-vector search, OCR for scanned PDFs, authentication, and multi-user access are not included in this release.
 
 ## Features
 
-- PDF, TXT and Markdown document ingestion.
-- Page-aware PDF text extraction and citations.
-- SQLite FTS5 full-text search using BM25 ranking.
-- Retrieval-only Q&A when no LLM API key is configured.
-- Optional OpenAI-compatible LLM provider.
-- Duplicate-file detection with SHA-256.
-- Heuristic document comparison and saved reports.
-- FastAPI endpoints and Streamlit interface.
-- Docker Compose and pytest suite.
+- Upload PDF, TXT, and Markdown documents.
+- Extract PDF text page by page and preserve page numbers.
+- Split text into overlapping chunks with configurable limits.
+- Index and search chunks using SQLite FTS5 (BM25 ranking).
+- Prevent duplicate ingestion using SHA-256 content hashes.
+- Ask questions with source excerpts and page-level citations.
+- Optional OpenAI-compatible chat-completions provider.
+- Retrieval-only mode without an API key.
+- Heuristic document comparison with a saved report and explicit limitations.
+- FastAPI REST API with generated OpenAPI documentation.
+- Streamlit interface for upload, search, Q&A, comparison, and reports.
+- Docker Compose setup for API and UI.
+- Pytest suite and GitHub Actions CI workflow.
 
-## Run locally (Windows PowerShell)
+## Architecture
 
-Extract the ZIP, open a terminal in the extracted `docupilot-ai` folder, then run:
+```mermaid
+flowchart TD
+    U[User] --> UI[Streamlit UI]
+    U --> API[FastAPI REST API]
+    UI --> API
+    API --> ING[Document ingestion]
+    ING --> EXT[PDF / TXT / Markdown extraction]
+    EXT --> CH[Page-aware chunking]
+    CH --> DB[(SQLite documents + chunks)]
+    CH --> FTS[(SQLite FTS5 index)]
+    API --> RET[BM25 retrieval]
+    FTS --> RET
+    RET --> ANS{LLM configured?}
+    ANS -->|No| RO[Retrieval-only excerpts]
+    ANS -->|Yes| LLM[OpenAI-compatible provider]
+    RO --> CIT[Source citations]
+    LLM --> CIT
+    API --> CMP[Heuristic document comparison]
+    CMP --> DB
+```
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for implementation details and [docs/API.md](docs/API.md) for endpoint examples.
+
+## Requirements
+
+- Python 3.11 or newer.
+- SQLite built with FTS5 support (standard recent Python builds generally include it).
+- For PDF text extraction: PyMuPDF.
+- Optional: an OpenAI-compatible API key for generated answers. No key is required for upload, indexing, search, retrieval-only Q&A, or comparison.
+
+## Quick start — Windows PowerShell
 
 ```powershell
+# 1. Create and activate a virtual environment
 py -3.11 -m venv .venv
-.\.venv\Scripts\Activate.ps1
+.\\.venv\\Scripts\\Activate.ps1
+
+# 2. Install dependencies
 python -m pip install --upgrade pip
 pip install -e ".[dev]"
+
+# 3. Copy environment template
 Copy-Item .env.example .env
-```
 
-Start the API in one terminal:
-
-```powershell
+# 4. Start the API (terminal 1)
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-```
 
-Start the UI in a second terminal:
-
-```powershell
+# 5. Start the UI (terminal 2)
 streamlit run app/streamlit_app.py
 ```
 
-Open the Streamlit app at http://localhost:8501 and API docs at http://localhost:8000/docs.
+Open:
 
-## Tests
+- Streamlit UI: <http://localhost:8501>
+- API health: <http://localhost:8000/health>
+- OpenAPI docs: <http://localhost:8000/docs>
 
-```powershell
+## Quick start — macOS / Linux
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+pip install -e ".[dev]"
+cp .env.example .env
+
+# Terminal 1
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+
+# Terminal 2
+streamlit run app/streamlit_app.py
+```
+
+## Docker Compose
+
+```bash
+cp .env.example .env
+# Optional: edit .env and add OPENAI_API_KEY.
+docker compose up --build
+```
+
+Open <http://localhost:8501>. The API is available at <http://localhost:8000>. Uploaded documents and the SQLite database are stored in the named `docupilot_data` volume.
+
+## Optional LLM configuration
+
+Set these variables in `.env` on the API host:
+
+```dotenv
+OPENAI_API_KEY=your_key_here
+OPENAI_BASE_URL=https://api.openai.com/v1
+OPENAI_MODEL=gpt-4o-mini
+DOCUPILOT_LLM_TIMEOUT=45
+```
+
+The API key is read from the environment and is never returned by an endpoint. Do not commit `.env`. You can point `OPENAI_BASE_URL` to another OpenAI-compatible service. Use a provider endpoint you trust.
+
+When the key is missing or empty, `/chat/ask` returns relevant passages in `retrieval_only` mode. This is intentional: search results are not mislabeled as an AI-generated answer.
+
+## API overview
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/health` | Database and index health |
+| `POST` | `/documents/upload` | Upload PDF, TXT, or Markdown |
+| `GET` | `/documents` | List indexed documents |
+| `GET` | `/documents/{id}` | Read document metadata |
+| `DELETE` | `/documents/{id}` | Delete a document and its index entries |
+| `POST` | `/search` | Search indexed passages |
+| `POST` | `/chat/ask` | Retrieve source-grounded passages and optionally generate an answer |
+| `POST` | `/documents/compare` | Compare two documents using lexical signals |
+| `GET` | `/reports/{id}` | Retrieve a saved comparison report |
+
+See [docs/API.md](docs/API.md) for request and response examples.
+
+## Example API usage
+
+Upload a document:
+
+```bash
+curl -X POST http://127.0.0.1:8000/documents/upload \\
+  -F "file=@sample-contract.pdf"
+```
+
+Search its indexed text:
+
+```bash
+curl -X POST http://127.0.0.1:8000/search \\
+  -H "Content-Type: application/json" \\
+  -d '{"query":"termination notice period","limit":5}'
+```
+
+Ask a question:
+
+```bash
+curl -X POST http://127.0.0.1:8000/chat/ask \\
+  -H "Content-Type: application/json" \\
+  -d '{"question":"How much notice is required before termination?","top_k":5}'
+```
+
+## Tests and code quality
+
+```bash
 pytest -q
 ruff check .
 ```
 
-## Security and limitations
+The tests cover document upload, content-hash deduplication, PDF page metadata, upload validation, deletion, FTS search, retrieval-only answers, no-match behavior, document comparison, and report persistence. Tests use temporary directories and do not need an LLM key.
 
-No authentication or multi-user isolation is included. Run locally or in a trusted environment; do not expose the API directly to the public internet. Scanned-PDF OCR and embedding-based semantic search are not included in v0.1.0. Document comparison is heuristic and must not be treated as legal analysis.
+## Data and privacy
 
-See the archive's `README.md`, `docs/ARCHITECTURE.md`, `docs/API.md` and `docs/LEARNING_GUIDE.md` for full project documentation.
+- Uploaded files are stored under `data/uploads/` by generated UUID-based names.
+- SQLite metadata and chunks are stored in `data/docupilot.db` by default.
+- `.env`, uploaded documents, database files, and local runtime data are excluded from Git.
+- No authentication or tenant isolation is provided in this first release. Run it only on a trusted local machine or behind an authenticated reverse proxy. Do not expose the API directly to the public internet.
+- Documents may contain confidential or malicious text. Retrieved document text is treated as untrusted context in the LLM prompt, but this is not a substitute for a full security review.
+
+## Current limitations
+
+1. Scanned PDFs without selectable text are rejected. OCR is not enabled.
+2. Retrieval uses lexical BM25 search. Embedding-based semantic retrieval is a future extension.
+3. Document comparison is a transparent lexical heuristic, not a legal or semantic equivalence checker.
+4. The LLM provider is optional and requires an external provider key for generated answers.
+5. Authentication, multi-user workspaces, and fine-grained document permissions are not included.
+6. The Streamlit interface has not yet been verified on a physical mobile device.
+
+## Roadmap
+
+- Embedding provider interface and hybrid BM25 + vector retrieval.
+- OCR adapter for scanned PDFs.
+- Streaming chat responses.
+- Authentication and per-user document isolation.
+- Better semantic clause comparison.
+- Exportable HTML/PDF analysis reports.
+- Browser-based document preview with highlighted source passages.
 
 ## License
 
-MIT. See [LICENSE](./LICENSE).
+MIT. See [LICENSE](LICENSE).

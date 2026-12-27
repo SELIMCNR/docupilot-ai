@@ -1,0 +1,1 @@
+"""DocuPilot AI application package."""

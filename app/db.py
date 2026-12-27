@@ -1,0 +1,196 @@
+"""SQLite persistence and FTS5 indexing."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterator
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class Database:
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
+        connection = sqlite3.connect(self.path, timeout=10, check_same_thread=False)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute("PRAGMA busy_timeout = 5000")
+        try:
+            yield connection
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def initialize(self) -> None:
+        with self.connect() as conn:
+            conn.execute("PRAGMA journal_mode = WAL")
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS documents (
+                    id TEXT PRIMARY KEY,
+                    filename TEXT NOT NULL,
+                    media_type TEXT NOT NULL,
+                    size_bytes INTEGER NOT NULL,
+                    sha256 TEXT NOT NULL UNIQUE,
+                    stored_path TEXT NOT NULL,
+                    page_count INTEGER NOT NULL,
+                    uploaded_at TEXT NOT NULL,
+                    extracted_chars INTEGER NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS chunks (
+                    id TEXT PRIMARY KEY,
+                    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                    page_number INTEGER NOT NULL,
+                    chunk_index INTEGER NOT NULL,
+                    content TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    UNIQUE(document_id, page_number, chunk_index)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_chunks_document ON chunks(document_id);
+
+                CREATE TABLE IF NOT EXISTS reports (
+                    id TEXT PRIMARY KEY,
+                    report_type TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                """
+            )
+            try:
+                conn.execute(
+                    """CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
+                        content, chunk_id UNINDEXED, document_id UNINDEXED,
+                        filename UNINDEXED, page_number UNINDEXED,
+                        tokenize='unicode61 remove_diacritics 2'
+                    )"""
+                )
+            except sqlite3.OperationalError as exc:
+                raise RuntimeError("SQLite FTS5 is required. Use a Python build with FTS5 enabled.") from exc
+
+    def health(self) -> dict[str, Any]:
+        with self.connect() as conn:
+            integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]
+            document_count = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+            chunk_count = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
+        return {
+            "status": "ok" if integrity == "ok" else "degraded",
+            "database": str(self.path.resolve()),
+            "integrity": integrity,
+            "documents": document_count,
+            "chunks": chunk_count,
+        }
+
+    def list_documents(self) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                """SELECT d.*, (SELECT COUNT(*) FROM chunks c WHERE c.document_id=d.id) AS chunk_count
+                   FROM documents d ORDER BY uploaded_at DESC"""
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_document(self, document_id: str) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                """SELECT d.*, (SELECT COUNT(*) FROM chunks c WHERE c.document_id=d.id) AS chunk_count
+                   FROM documents d WHERE d.id=?""",
+                (document_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def add_document(self, document: dict[str, Any], chunks: list[dict[str, Any]]) -> None:
+        with self.connect() as conn:
+            conn.execute(
+                """INSERT INTO documents
+                   (id, filename, media_type, size_bytes, sha256, stored_path, page_count, uploaded_at, extracted_chars)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    document["id"], document["filename"], document["media_type"], document["size_bytes"],
+                    document["sha256"], document["stored_path"], document["page_count"],
+                    document["uploaded_at"], document["extracted_chars"],
+                ),
+            )
+            for chunk in chunks:
+                conn.execute(
+                    """INSERT INTO chunks (id, document_id, page_number, chunk_index, content, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?)""",
+                    (chunk["id"], document["id"], chunk["page_number"], chunk["chunk_index"], chunk["content"], document["uploaded_at"]),
+                )
+                conn.execute(
+                    """INSERT INTO chunks_fts (content, chunk_id, document_id, filename, page_number)
+                       VALUES (?, ?, ?, ?, ?)""",
+                    (chunk["content"], chunk["id"], document["id"], document["filename"], str(chunk["page_number"])),
+                )
+
+    def find_by_hash(self, sha256: str) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM documents WHERE sha256=?", (sha256,)).fetchone()
+        return dict(row) if row else None
+
+    def delete_document(self, document_id: str) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM documents WHERE id=?", (document_id,)).fetchone()
+            if not row:
+                return None
+            chunk_ids = conn.execute("SELECT id FROM chunks WHERE document_id=?", (document_id,)).fetchall()
+            for chunk in chunk_ids:
+                conn.execute("DELETE FROM chunks_fts WHERE chunk_id=?", (chunk["id"],))
+            conn.execute("DELETE FROM documents WHERE id=?", (document_id,))
+        return dict(row)
+
+    def search_chunks(self, query: str, limit: int, document_ids: list[str] | None = None) -> list[dict[str, Any]]:
+        terms = [term for term in __import__("re").findall(r"[\w-]+", query, flags=__import__("re").UNICODE) if len(term) > 1]
+        if not terms:
+            return []
+        match_query = " OR ".join(f'"{term.replace(chr(34), "")}"' for term in terms[:20])
+        with self.connect() as conn:
+            params: list[Any] = [match_query]
+            sql = """SELECT f.chunk_id, f.document_id, f.filename, CAST(f.page_number AS INTEGER) AS page_number,
+                            f.content, bm25(chunks_fts) AS rank
+                     FROM chunks_fts f WHERE chunks_fts MATCH ?"""
+            if document_ids:
+                placeholders = ",".join("?" for _ in document_ids)
+                sql += f" AND f.document_id IN ({placeholders})"
+                params.extend(document_ids)
+            sql += " ORDER BY rank LIMIT ?"
+            params.append(limit)
+            rows = conn.execute(sql, params).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_document_chunks(self, document_id: str) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT id, document_id, page_number, chunk_index, content FROM chunks WHERE document_id=? ORDER BY page_number, chunk_index",
+                (document_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def save_report(self, report_id: str, report_type: str, title: str, payload: dict[str, Any]) -> None:
+        with self.connect() as conn:
+            conn.execute(
+                "INSERT INTO reports (id, report_type, title, payload_json, created_at) VALUES (?, ?, ?, ?, ?)",
+                (report_id, report_type, title, json.dumps(payload, ensure_ascii=False), utc_now()),
+            )
+
+    def get_report(self, report_id: str) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM reports WHERE id=?", (report_id,)).fetchone()
+        if not row:
+            return None
+        result = dict(row)
+        result["payload"] = json.loads(result.pop("payload_json"))
+        return result
