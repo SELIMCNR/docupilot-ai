@@ -1,7 +1,7 @@
 """FastAPI entry point for DocuPilot AI."""
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import JSONResponse
@@ -64,7 +64,7 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
         return result
 
     @application.post("/documents/upload", status_code=status.HTTP_201_CREATED, tags=["documents"])
-    async def upload_document(file: UploadFile = File(...)):
+    async def upload_document(file: Annotated[UploadFile, File()]):
         filename = file.filename or "document"
         content = await file.read(current_settings.max_upload_bytes + 1)
         await file.close()

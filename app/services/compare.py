@@ -13,7 +13,7 @@ STOPWORDS = {
     "shall", "will", "would", "could", "should", "into", "than", "then", "there", "their", "they",
     "you", "your", "our", "not", "but", "can", "may", "all", "any", "each", "per", "via",
     "bir", "ve", "veya", "ile", "için", "bu", "şu", "olan", "olarak", "dahil", "gibi", "daha",
-    "çok", "az", "her", "tüm", "ise", "ise", "mi", "mu", "mı", "mü", "de", "da", "ki", "the",
+    "çok", "az", "her", "tüm", "ise", "mi", "mu", "mı", "mü", "de", "da", "ki",
 }
 
 
