@@ -4,7 +4,7 @@
 
 DocuPilot AI is a local-first portfolio project for learning and demonstrating practical AI application development. It ingests PDF, TXT, and Markdown documents, preserves page-level source metadata, indexes text with SQLite FTS5, retrieves relevant passages, and returns explicit citations. When no LLM provider is configured, it switches to retrieval-only mode and shows source excerpts instead of pretending to generate an AI answer.
 
-> **Status:** Early portfolio release (`0.1.0`). The core API, ingestion, lexical retrieval, comparison, UI, and automated tests are implemented. Semantic-vector search, OCR for scanned PDFs, authentication, and multi-user access are not included in this release.
+> **Current version:** `0.2.0` · **Status:** Early development release. This version adds document-scoped Q&A, paginated extracted-text previews, stricter runtime configuration validation, and expanded automated tests. Semantic-vector search, OCR for scanned PDFs, authentication, and multi-user access are not included yet.
 
 ## Features
 
@@ -13,6 +13,8 @@ DocuPilot AI is a local-first portfolio project for learning and demonstrating p
 - Split text into overlapping chunks with configurable limits.
 - Index and search chunks using SQLite FTS5 (BM25 ranking).
 - Prevent duplicate ingestion using SHA-256 content hashes.
+- Ask questions across all documents or restrict retrieval to selected documents.
+- Inspect extracted chunks with paginated, page-aware document previews.
 - Ask questions with source excerpts and page-level citations.
 - Optional OpenAI-compatible chat-completions provider.
 - Retrieval-only mode without an API key.
@@ -130,6 +132,7 @@ When the key is missing or empty, `/chat/ask` returns relevant passages in `retr
 | `POST` | `/documents/upload` | Upload PDF, TXT, or Markdown |
 | `GET` | `/documents` | List indexed documents |
 | `GET` | `/documents/{id}` | Read document metadata |
+| `GET` | `/documents/{id}/chunks?offset=0&limit=20` | Read extracted text chunks with pagination |
 | `DELETE` | `/documents/{id}` | Delete a document and its index entries |
 | `POST` | `/search` | Search indexed passages |
 | `POST` | `/chat/ask` | Retrieve source-grounded passages and optionally generate an answer |
@@ -160,8 +163,10 @@ Ask a question:
 ```bash
 curl -X POST http://127.0.0.1:8000/chat/ask \
   -H "Content-Type: application/json" \
-  -d '{"question":"How much notice is required before termination?","top_k":5}'
+  -d '{"question":"How much notice is required before termination?","top_k":5,"document_ids":["DOCUMENT_ID"]}'
 ```
+
+The `document_ids` field is optional. Omit it to search every indexed document; provide up to 50 IDs to scope retrieval to selected documents.
 
 ## Tests and code quality
 
@@ -170,7 +175,7 @@ pytest -q
 ruff check .
 ```
 
-The tests cover document upload, content-hash deduplication, PDF page metadata, upload validation, deletion, FTS search, retrieval-only answers, no-match behavior, document comparison, and report persistence. Tests use temporary directories and do not need an LLM key.
+The test suite covers document upload, content-hash deduplication, PDF page metadata, upload validation, deletion, FTS search, scoped Q&A, paginated chunk previews, retrieval-only answers, no-match behavior, document comparison, configuration validation, and report persistence. Tests use temporary directories and do not need an LLM key.
 
 ## Data and privacy
 
@@ -191,13 +196,20 @@ The tests cover document upload, content-hash deduplication, PDF page metadata, 
 
 ## Roadmap
 
-- Embedding provider interface and hybrid BM25 + vector retrieval.
-- OCR adapter for scanned PDFs.
-- Streaming chat responses.
-- Authentication and per-user document isolation.
-- Better semantic clause comparison.
-- Exportable HTML/PDF analysis reports.
-- Browser-based document preview with highlighted source passages.
+The roadmap is milestone-based, not a promise of fixed delivery dates. Priorities may change based on security reviews, test results, and user feedback. See [ROADMAP.md](ROADMAP.md) for scope and acceptance criteria.
+
+| Milestone | Focus | Status |
+|---|---|---|
+| `0.1.0` | Core ingestion, lexical retrieval, comparison, API and UI | Released |
+| `0.2.0` | Scoped Q&A, paginated chunk preview, configuration validation and expanded CI | Released |
+| `0.3.0` | Retrieval evaluation, optional semantic search and reranking | Planned |
+| `0.4.0` | More document formats, OCR adapter and exportable reports | Planned |
+| `0.5.0` | Authentication, authorization, tenant isolation and auditability | Planned |
+| `1.0.0` | Stable migrations, backup/restore, performance and security sign-off | Planned |
+
+## Release notes
+
+See [CHANGELOG.md](CHANGELOG.md) for changes in each release.
 
 ## License
 

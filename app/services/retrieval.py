@@ -23,8 +23,14 @@ def search_documents(db: Database, query: str, limit: int = 5, document_ids: lis
     return results
 
 
-def answer_question(db: Database, query: str, top_k: int, llm_settings: Any) -> dict[str, Any]:
-    sources = search_documents(db, query, top_k)
+def answer_question(
+    db: Database,
+    query: str,
+    top_k: int,
+    llm_settings: Any,
+    document_ids: list[str] | None = None,
+) -> dict[str, Any]:
+    sources = search_documents(db, query, top_k, document_ids=document_ids)
     if not sources:
         return {
             "answer": "I could not find a matching passage in the uploaded documents. Try different terms or upload a relevant document.",

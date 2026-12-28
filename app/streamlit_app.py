@@ -36,6 +36,10 @@ def refresh_documents():
     return api_request("GET", "/documents") or []
 
 
+def document_options(items: list[dict]) -> dict[str, str]:
+    return {f"{item['filename']} · {item['id'][:8]}": item["id"] for item in items}
+
+
 documents = refresh_documents()
 with st.sidebar:
     st.subheader("Workspace")
@@ -92,14 +96,31 @@ with tabs[1]:
                 if result is not None:
                     st.success("Document deleted.")
                     st.rerun()
+            with st.expander("Preview extracted text"):
+                if st.button("Load first 5 chunks", key=f"preview-{doc['id']}"):
+                    preview = api_request("GET", f"/documents/{doc['id']}/chunks", params={"limit": 5, "offset": 0})
+                    if preview:
+                        st.caption(f"Showing {len(preview['results'])} of {preview['total_chunks']} chunks")
+                        for chunk in preview["results"]:
+                            st.markdown(f"**Page {chunk['page_number']} · Chunk {chunk['chunk_index'] + 1}**")
+                            st.write(chunk["content"])
 
 with tabs[2]:
     st.subheader("Ask your documents")
     st.caption("Answers are grounded in retrieved excerpts. Without an LLM key, the app returns source excerpts rather than inventing a generated answer.")
     question = st.text_area("Your question", placeholder="What are the payment terms in the uploaded agreement?", height=100)
     top_k = st.slider("Number of source passages", min_value=1, max_value=10, value=5)
+    qa_options = document_options(refresh_documents())
+    qa_selected = st.multiselect(
+        "Limit answers to selected documents (leave empty to search all)",
+        options=list(qa_options),
+        key="qa-document-filter",
+    )
     if st.button("Ask DocuPilot", type="primary", disabled=len(question.strip()) < 2):
-        result = api_request("POST", "/chat/ask", json={"question": question, "top_k": top_k})
+        payload = {"question": question, "top_k": top_k}
+        if qa_selected:
+            payload["document_ids"] = [qa_options[name] for name in qa_selected]
+        result = api_request("POST", "/chat/ask", json=payload)
         if result:
             st.markdown(result["answer"])
             st.caption(f"Mode: {result['mode']}")
@@ -111,8 +132,17 @@ with tabs[3]:
     st.subheader("Search document passages")
     search_query = st.text_input("Search terms", placeholder="termination notice period")
     search_limit = st.slider("Maximum results", 1, 20, 5, key="search-limit")
+    search_options = document_options(refresh_documents())
+    search_selected = st.multiselect(
+        "Search within selected documents (leave empty to search all)",
+        options=list(search_options),
+        key="search-document-filter",
+    )
     if st.button("Search", disabled=len(search_query.strip()) < 2):
-        result = api_request("POST", "/search", json={"query": search_query, "limit": search_limit})
+        payload = {"query": search_query, "limit": search_limit}
+        if search_selected:
+            payload["document_ids"] = [search_options[name] for name in search_selected]
+        result = api_request("POST", "/search", json=payload)
         if result:
             st.write(f"{result['result_count']} matching passages")
             for item in result["results"]:

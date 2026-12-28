@@ -3,9 +3,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import FastAPI, File, HTTPException, UploadFile, status
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import JSONResponse
 
+from app import __version__
 from app.config import Settings, settings as default_settings
 from app.db import Database
 from app.schemas import AskRequest, CompareRequest, SearchRequest
@@ -38,7 +39,7 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
     application = FastAPI(
         title="DocuPilot AI",
         description="Document intelligence API with source-grounded retrieval and comparison.",
-        version="0.1.0",
+        version=__version__,
         openapi_url="/openapi.json",
         docs_url="/docs",
         redoc_url="/redoc",
@@ -52,13 +53,14 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
 
     @application.get("/", tags=["system"])
     async def root():
-        return {"name": "DocuPilot AI", "version": "0.1.0", "docs": "/docs"}
+        return {"name": "DocuPilot AI", "version": __version__, "docs": "/docs"}
 
     @application.get("/health", tags=["system"])
     async def health():
         result = db.health()
         if result["status"] != "ok":
             raise HTTPException(status_code=503, detail="Database integrity check failed.")
+        result.pop("database", None)
         return result
 
     @application.post("/documents/upload", status_code=status.HTTP_201_CREATED, tags=["documents"])
@@ -87,6 +89,25 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Document not found.")
         return _public_document(record)
 
+    @application.get("/documents/{document_id}/chunks", tags=["documents"])
+    async def list_document_chunks(
+        document_id: str,
+        offset: int = Query(default=0, ge=0),
+        limit: int = Query(default=20, ge=1, le=100),
+    ):
+        document = db.get_document(document_id)
+        if not document:
+            raise HTTPException(status_code=404, detail="Document not found.")
+        chunks = db.get_document_chunks(document_id, limit=limit, offset=offset)
+        return {
+            "document_id": document_id,
+            "filename": document["filename"],
+            "total_chunks": document["chunk_count"],
+            "offset": offset,
+            "limit": limit,
+            "results": chunks,
+        }
+
     @application.delete("/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["documents"])
     async def delete_document(document_id: str):
         if not remove_document(db, document_id):
@@ -104,8 +125,14 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
 
     @application.post("/chat/ask", tags=["retrieval"])
     async def ask(request: AskRequest):
+        if request.document_ids:
+            missing = [document_id for document_id in request.document_ids if not db.get_document(document_id)]
+            if missing:
+                raise HTTPException(status_code=404, detail="One or more selected documents were not found.")
         try:
-            return answer_question(db, request.question, request.top_k, current_settings)
+            return answer_question(
+                db, request.question, request.top_k, current_settings, document_ids=request.document_ids
+            )
         except LLMProviderError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 

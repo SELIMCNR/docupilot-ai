@@ -75,3 +75,9 @@ def test_delete_document_removes_record(client):
     assert deleted.status_code == 204
     assert client.get(f"/documents/{document_id}").status_code == 404
     assert client.get("/documents").json() == []
+
+
+def test_health_does_not_expose_database_filesystem_path(client):
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert "database" not in response.json()

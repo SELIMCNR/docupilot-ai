@@ -40,3 +40,54 @@ def test_ask_reports_no_match_without_inventing_answer(client):
 def test_query_validation(client):
     response = client.post("/search", json={"query": "x", "limit": 5})
     assert response.status_code == 422
+
+
+def test_ask_can_be_limited_to_selected_documents(client):
+    first = client.post(
+        "/documents/upload",
+        files={"file": ("finance.txt", b"Payment obligations require approval from the finance manager.", "text/plain")},
+    ).json()
+    second = client.post(
+        "/documents/upload",
+        files={"file": ("operations.txt", b"Payment terms are reviewed by the operations team every month.", "text/plain")},
+    ).json()
+
+    all_results = client.post("/chat/ask", json={"question": "payment terms", "top_k": 10})
+    scoped_results = client.post(
+        "/chat/ask",
+        json={"question": "payment terms", "top_k": 10, "document_ids": [first["id"]]},
+    )
+
+    assert all_results.status_code == 200
+    assert {item["document_id"] for item in all_results.json()["citations"]} == {first["id"], second["id"]}
+    assert scoped_results.status_code == 200
+    assert {item["document_id"] for item in scoped_results.json()["citations"]} == {first["id"]}
+
+
+def test_ask_returns_no_match_when_selected_documents_do_not_match(client):
+    first = client.post(
+        "/documents/upload",
+        files={"file": ("finance.txt", b"Finance reviews invoices and payment approvals.", "text/plain")},
+    ).json()
+    second = client.post(
+        "/documents/upload",
+        files={"file": ("science.txt", b"Quantum entanglement experiments use photon detectors.", "text/plain")},
+    ).json()
+
+    response = client.post(
+        "/chat/ask",
+        json={"question": "quantum entanglement", "top_k": 5, "document_ids": [first["id"]]},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["mode"] == "no_match"
+    assert response.json()["citations"] == []
+    assert second["id"] not in str(response.json())
+
+
+def test_ask_rejects_unknown_document_filter(client):
+    response = client.post(
+        "/chat/ask",
+        json={"question": "payment terms", "document_ids": ["unknown-document"]},
+    )
+    assert response.status_code == 404

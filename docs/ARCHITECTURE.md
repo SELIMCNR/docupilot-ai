@@ -24,7 +24,7 @@ Accepts only PDF, TXT, and Markdown extensions. It validates size and PDF signat
 
 ### Retrieval (`app/services/retrieval.py`)
 
-Builds a sanitized FTS5 query from user terms and returns ranked source passages. Q&A always returns citation metadata. Without an LLM key, the response is explicitly labeled `retrieval_only` and contains retrieved excerpts, not a synthesized answer.
+Builds a sanitized FTS5 query from user terms and returns ranked source passages. Q&A always returns citation metadata and can be scoped to up to 50 selected document IDs. Without an LLM key, the response is explicitly labeled `retrieval_only` and contains retrieved excerpts, not a synthesized answer. Document chunk previews are paginated so clients can inspect extracted text without loading every chunk at once.
 
 ### Optional LLM (`app/services/llm.py`)
 
@@ -44,9 +44,10 @@ Provides document upload, listing, deletion, Q&A, passage search, comparison, an
 2. The ingestion service validates and extracts text.
 3. Text is split into page-aware chunks.
 4. Metadata and chunks are committed to SQLite; chunk text is also inserted into FTS5.
-5. Search retrieves ranked chunks with filename and page number.
-6. Q&A either displays retrieved passages or sends the passages to an optional LLM provider.
-7. Comparison reports are persisted and can be fetched later.
+5. Search retrieves ranked chunks with filename and page number, optionally within selected documents.
+6. Q&A either displays retrieved passages or sends the passages to an optional LLM provider, optionally within selected documents.
+7. Clients can request page-aware chunks with offset/limit pagination.
+8. Comparison reports are persisted and can be fetched later.
 
 ## Persistence layout
 

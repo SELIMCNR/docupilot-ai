@@ -11,7 +11,6 @@ Example response:
 ```json
 {
   "status": "ok",
-  "database": "/absolute/path/to/docupilot.db",
   "integrity": "ok",
   "documents": 2,
   "chunks": 14
@@ -31,6 +30,12 @@ The same file content is idempotent: an existing document record is returned wit
 `GET /documents`
 
 Document metadata is returned without local storage paths or content hashes.
+
+## Preview extracted text
+
+`GET /documents/{document_id}/chunks?offset=0&limit=20`
+
+Returns page-aware chunks for one document. `offset` must be zero or greater; `limit` must be between 1 and 100. The response includes the total chunk count so clients can paginate without downloading the entire document at once. Unknown document IDs return `404`.
 
 ## Search
 
@@ -52,7 +57,8 @@ An optional `document_ids` array restricts search to selected documents.
 ```json
 {
   "question": "How much notice is required before termination?",
-  "top_k": 5
+  "top_k": 5,
+  "document_ids": ["document-id-1", "document-id-2"]
 }
 ```
 
@@ -74,7 +80,7 @@ Response shape:
 }
 ```
 
-`mode` is one of `retrieval_only`, `llm_grounded`, or `no_match`.
+`mode` is one of `retrieval_only`, `llm_grounded`, or `no_match`. The optional `document_ids` field accepts up to 50 IDs and restricts retrieval to those documents. If omitted or empty, all indexed documents are searched. Unknown selected IDs return `404`.
 
 ## Compare documents
 

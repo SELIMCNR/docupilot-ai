@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -153,7 +154,7 @@ class Database:
         return dict(row)
 
     def search_chunks(self, query: str, limit: int, document_ids: list[str] | None = None) -> list[dict[str, Any]]:
-        terms = [term for term in __import__("re").findall(r"[\w-]+", query, flags=__import__("re").UNICODE) if len(term) > 1]
+        terms = [term for term in re.findall(r"[\w-]+", query, flags=re.UNICODE) if len(term) > 1]
         if not terms:
             return []
         match_query = " OR ".join(f'"{term.replace(chr(34), "")}"' for term in terms[:20])
@@ -171,11 +172,19 @@ class Database:
             rows = conn.execute(sql, params).fetchall()
         return [dict(row) for row in rows]
 
-    def get_document_chunks(self, document_id: str) -> list[dict[str, Any]]:
+    def get_document_chunks(
+        self, document_id: str, limit: int = 50, offset: int = 0
+    ) -> list[dict[str, Any]]:
+        if not 1 <= limit <= 100:
+            raise ValueError("Chunk page size must be between 1 and 100.")
+        if offset < 0:
+            raise ValueError("Chunk offset cannot be negative.")
         with self.connect() as conn:
             rows = conn.execute(
-                "SELECT id, document_id, page_number, chunk_index, content FROM chunks WHERE document_id=? ORDER BY page_number, chunk_index",
-                (document_id,),
+                """SELECT id, document_id, page_number, chunk_index, content
+                   FROM chunks WHERE document_id=?
+                   ORDER BY page_number, chunk_index LIMIT ? OFFSET ?""",
+                (document_id, limit, offset),
             ).fetchall()
         return [dict(row) for row in rows]
 
