@@ -162,3 +162,35 @@ def test_embedding_build_endpoint_requires_configuration(client):
     ).json()
     response = client.post(f"/documents/{uploaded['id']}/embeddings")
     assert response.status_code == 503
+
+
+def test_embedding_build_endpoint_persists_vectors(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.config import settings
+    from app.main import create_app
+
+    config = replace(
+        settings,
+        database_path=tmp_path / "embedding-test.sqlite",
+        storage_path=tmp_path / "uploads",
+        embedding_api_key="test-key",
+        embedding_model="test-model",
+        llm_api_key=None,
+    )
+    monkeypatch.setattr(
+        "app.services.documents.embed_texts",
+        lambda texts, provider_settings: [[1.0, 0.0] for _ in texts],
+    )
+    with TestClient(create_app(config)) as test_client:
+        uploaded = test_client.post(
+            "/documents/upload",
+            files={"file": ("indexed.txt", b"Document text to embed for semantic retrieval.", "text/plain")},
+        )
+        document_id = uploaded.json()["id"]
+        response = test_client.post(f"/documents/{document_id}/embeddings")
+        assert response.status_code == 200
+        assert response.json()["embedded_chunks"] == 1
+        status = test_client.get("/retrieval/status").json()
+        assert status["embedded_chunks"] == 1
+        assert status["semantic_configured"] is True
