@@ -16,11 +16,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from app.config import settings as default_settings
-from app.db import Database
-from app.services.documents import index_document_embeddings, ingest_document
-from app.services.evaluation import ndcg_at_k, recall_at_k, reciprocal_rank
-from app.services.retrieval import search_documents
+from app.config import settings as default_settings  # noqa: E402
+from app.db import Database  # noqa: E402
+from app.services.documents import index_document_embeddings, ingest_document  # noqa: E402
+from app.services.evaluation import ndcg_at_k, recall_at_k, reciprocal_rank  # noqa: E402
+from app.services.retrieval import search_documents  # noqa: E402
 
 
 def main() -> int:
