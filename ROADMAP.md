@@ -21,12 +21,10 @@ Build a local-first document intelligence workspace that can ingest business doc
 
 - Restrict search and Q&A to a user-selected set of document IDs.
 - Paginated endpoint for extracted text chunks.
-- UI controls for scoped search/Q&A and extracted-text previews.
+- UI controls to scope search and Q&A and preview extracted text.
 - Validate chunking and provider timeout settings at startup.
-- Avoid exposing the absolute database path in the public health response.
-- Expand regression tests and run CI on Python 3.11, 3.12, and 3.13.
-
-## Released
+- Keep absolute database filesystem paths out of the public health response.
+- CI across Python 3.11, 3.12, and 3.13.
 
 ### v0.3.0 — Retrieval quality and hybrid search
 
@@ -40,46 +38,39 @@ Build a local-first document intelligence workspace that can ingest business doc
 
 ## Planned
 
-### v0.4.0 — Retrieval quality and document workflows
+### v0.4.0 — Document formats and retrieval workflows
 
 **Goals**
-- Make retrieval quality measurable before adding more complex AI behavior.
-- Keep the lexical BM25 path fully usable without paid APIs.
-- Add an optional, pluggable embedding provider rather than requiring a hosted service.
 
-**Planned work**
-- Optional cross-encoder reranking with explicit latency and cost reporting.
-- Better multilingual and mixed-language evaluation coverage.
-- Tests for repeated chunks, large workspaces, ranking stability, and embedding model migrations.
-
-**Acceptance criteria**
-- Reranking can be disabled independently of BM25 and vector retrieval.
-- Quality and latency changes are measured against the versioned baseline.
-- Every returned passage retains document ID, filename, and page number.
-
-### v0.4.0 — Document formats and analysis workflow
-
-**Goals**
 - Support more real-world source documents and make analysis output easier to share.
+- Improve retrieval quality without making paid services mandatory.
+- Preserve source traceability across every retrieval mode.
 
 **Planned work**
+
 - DOCX extraction with paragraph/page limitations clearly documented.
 - Optional OCR adapter for scanned PDFs, with language-pack and runtime requirements documented.
+- Optional cross-encoder reranking with explicit latency and cost reporting.
+- Better multilingual and mixed-language evaluation coverage.
 - Structured document metadata and lightweight tags/collections.
 - Exportable HTML and PDF comparison reports with source references.
 - Improved preview experience and chunk-level source navigation.
 
 **Acceptance criteria**
+
 - Each enabled format has valid, malformed, empty, and size-limit tests.
-- OCR is optional and the non-OCR installation remains lightweight.
+- OCR and reranking are optional; the BM25-only installation remains lightweight.
+- Quality and latency changes are measured against the versioned retrieval baseline.
 - Exported reports include methodology and limitations, not just generated conclusions.
 
 ### v0.5.0 — Secure team deployment
 
 **Goals**
+
 - Establish the security boundary before introducing multi-user workflows.
 
 **Planned work**
+
 - Authentication and role-based authorization.
 - Per-user or per-workspace document isolation.
 - Audit events for upload, view, export, and deletion.
@@ -87,6 +78,7 @@ Build a local-first document intelligence workspace that can ingest business doc
 - Request limits, safer deployment defaults, and security-focused integration tests.
 
 **Acceptance criteria**
+
 - A user cannot list, search, preview, compare, or delete another user's documents.
 - Authorization is enforced in the API, not only in the UI.
 - Security-sensitive settings and deployment requirements are documented.
@@ -95,9 +87,11 @@ Build a local-first document intelligence workspace that can ingest business doc
 ### v1.0.0 — Stable local-first release
 
 **Goals**
+
 - Provide a predictable and maintainable release suitable for wider adoption.
 
 **Planned work**
+
 - Explicit database schema migrations and upgrade/downgrade guidance.
 - Backup and restore procedures tested against real sample workspaces.
 - Performance benchmarks for ingestion, retrieval, and comparison.
@@ -106,6 +100,7 @@ Build a local-first document intelligence workspace that can ingest business doc
 - Security review, deployment guide, and complete release documentation.
 
 **Acceptance criteria**
+
 - Fresh install and upgrade paths are tested.
 - Backup/restore is verified with documents and search index consistency.
 - CI covers supported Python versions and core regression tests.

@@ -142,7 +142,7 @@ def test_document_delete_cascades_to_vectors(client):
     db = client.app.state.db
     chunk = db.get_document_chunks(uploaded["id"])[0]
     db.upsert_chunk_embeddings([(chunk["id"], "test-model", [0.25, 0.75])])
-    assert db.get_document_embeddings(uploaded["id"]) == 1
+    assert db.count_embeddings(document_ids=[uploaded["id"]]) == 1
     deleted = client.delete(f"/documents/{uploaded['id']}")
     assert deleted.status_code == 204
     assert db.get_embedding_stats()["embedded_chunks"] == 0

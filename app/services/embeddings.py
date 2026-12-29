@@ -32,6 +32,7 @@ def embed_texts(texts: list[str], settings: Any, batch_size: int = 64) -> list[l
         raise ValueError("Embedding batch size must be between 1 and 128.")
     endpoint = settings.embedding_base_url.rstrip("/") + "/embeddings"
     all_vectors: list[list[float]] = []
+    expected_dimensions: int | None = None
     try:
         with httpx.Client(timeout=settings.embedding_timeout_seconds) as client:
             for start in range(0, len(texts), batch_size):
@@ -58,6 +59,10 @@ def embed_texts(texts: list[str], settings: Any, batch_size: int = 64) -> list[l
                 dimensions = len(vectors[0])
                 if any(len(vector) != dimensions for vector in vectors):
                     raise EmbeddingProviderError("The embedding provider returned inconsistent vector dimensions.")
+                if expected_dimensions is None:
+                    expected_dimensions = dimensions
+                elif dimensions != expected_dimensions:
+                    raise EmbeddingProviderError("Embedding dimensions changed between request batches.")
                 all_vectors.extend(vectors)
     except EmbeddingProviderError:
         raise
