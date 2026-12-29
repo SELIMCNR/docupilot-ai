@@ -6,7 +6,7 @@ import re
 import uuid
 from pathlib import Path
 
-import fitz
+import pymupdf as fitz
 
 from app.config import Settings
 from app.db import Database, utc_now

@@ -56,4 +56,4 @@ ignore = ["E501"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["app"]
-known-third-party = ["dotenv", "fastapi", "fitz", "httpx", "pydantic", "requests", "streamlit"]
+known-third-party = ["dotenv", "fastapi", "httpx", "pydantic", "pymupdf", "requests", "streamlit"]

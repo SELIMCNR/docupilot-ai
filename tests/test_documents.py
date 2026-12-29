@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import fitz
+import pymupdf as fitz
 
 
 def test_upload_txt_and_list_documents(client):
