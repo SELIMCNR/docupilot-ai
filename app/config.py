@@ -38,6 +38,14 @@ class Settings:
     llm_base_url: str = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
     llm_model: str = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
     llm_timeout_seconds: int = _env_int("DOCUPILOT_LLM_TIMEOUT", 45)
+    embedding_api_key: str | None = os.getenv("DOCUPILOT_EMBEDDING_API_KEY") or os.getenv("OPENAI_API_KEY")
+    embedding_base_url: str = os.getenv(
+        "DOCUPILOT_EMBEDDING_BASE_URL", os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
+    )
+    embedding_model: str = os.getenv("DOCUPILOT_EMBEDDING_MODEL", "text-embedding-3-small")
+    embedding_timeout_seconds: int = _env_int("DOCUPILOT_EMBEDDING_TIMEOUT", 45)
+    hybrid_bm25_weight: float = float(os.getenv("DOCUPILOT_HYBRID_BM25_WEIGHT", "0.5"))
+    hybrid_semantic_weight: float = float(os.getenv("DOCUPILOT_HYBRID_SEMANTIC_WEIGHT", "0.5"))
 
     def __post_init__(self) -> None:
         if self.max_upload_bytes <= 0:
@@ -52,6 +60,14 @@ class Settings:
             raise ValueError("default_top_k must be between 1 and 20")
         if not 1 <= self.llm_timeout_seconds <= 300:
             raise ValueError("llm_timeout_seconds must be between 1 and 300")
+        if not 1 <= self.embedding_timeout_seconds <= 300:
+            raise ValueError("embedding_timeout_seconds must be between 1 and 300")
+        if not 0 < self.hybrid_bm25_weight <= 1:
+            raise ValueError("hybrid_bm25_weight must be between 0 and 1")
+        if not 0 < self.hybrid_semantic_weight <= 1:
+            raise ValueError("hybrid_semantic_weight must be between 0 and 1")
+        if not self.embedding_model.strip():
+            raise ValueError("embedding_model cannot be empty")
 
 
 settings = Settings()

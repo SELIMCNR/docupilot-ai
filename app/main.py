@@ -12,7 +12,8 @@ from app.config import settings as default_settings
 from app.db import Database
 from app.schemas import AskRequest, CompareRequest, SearchRequest
 from app.services.compare import compare_documents
-from app.services.documents import DocumentError, ingest_document, remove_document
+from app.services.documents import DocumentError, index_document_embeddings, ingest_document, remove_document
+from app.services.embeddings import EmbeddingProviderError
 from app.services.llm import LLMProviderError
 from app.services.retrieval import answer_question, search_documents
 
@@ -51,6 +52,10 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
     @application.exception_handler(DocumentError)
     async def document_error_handler(request, exc: DocumentError):
         return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+    @application.exception_handler(EmbeddingProviderError)
+    async def embedding_error_handler(request, exc: EmbeddingProviderError):
+        return JSONResponse(status_code=502, content={"detail": str(exc)})
 
     @application.get("/", tags=["system"])
     async def root():
@@ -115,14 +120,49 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Document not found.")
         return None
 
+    @application.get("/retrieval/status", tags=["retrieval"])
+    async def retrieval_status():
+        stats = db.get_embedding_stats()
+        return {
+            "default_mode": "bm25",
+            "semantic_configured": bool(current_settings.embedding_api_key),
+            "embedding_model": current_settings.embedding_model if current_settings.embedding_api_key else None,
+            **stats,
+        }
+
+    @application.post("/documents/{document_id}/embeddings", tags=["retrieval"])
+    async def rebuild_document_embeddings(document_id: str):
+        if not current_settings.embedding_api_key:
+            raise HTTPException(status_code=503, detail="Configure DOCUPILOT_EMBEDDING_API_KEY to build semantic indexes.")
+        try:
+            embedded = index_document_embeddings(db, document_id, current_settings)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {
+            "document_id": document_id,
+            "embedding_model": current_settings.embedding_model,
+            "embedded_chunks": embedded,
+        }
+
     @application.post("/search", tags=["retrieval"])
     async def search(request: SearchRequest):
         if request.document_ids:
             missing = [document_id for document_id in request.document_ids if not db.get_document(document_id)]
             if missing:
                 raise HTTPException(status_code=404, detail="One or more selected documents were not found.")
-        results = search_documents(db, request.query, request.limit, request.document_ids)
-        return {"query": request.query, "result_count": len(results), "results": results}
+        diagnostics: dict[str, Any] = {}
+        results = search_documents(
+            db, request.query, request.limit, request.document_ids,
+            retrieval_mode=request.retrieval_mode,
+            embedding_settings=current_settings,
+            metadata=diagnostics,
+        )
+        return {
+            "query": request.query,
+            "result_count": len(results),
+            "retrieval": diagnostics,
+            "results": results,
+        }
 
     @application.post("/chat/ask", tags=["retrieval"])
     async def ask(request: AskRequest):
@@ -132,7 +172,8 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
                 raise HTTPException(status_code=404, detail="One or more selected documents were not found.")
         try:
             return answer_question(
-                db, request.question, request.top_k, current_settings, document_ids=request.document_ids
+                db, request.question, request.top_k, current_settings,
+                document_ids=request.document_ids, retrieval_mode=request.retrieval_mode,
             )
         except LLMProviderError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc

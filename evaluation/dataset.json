@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "description": "Small, deterministic English-language benchmark for checking document-level retrieval behavior. It is a smoke benchmark, not a representative quality claim.",
+  "documents": [
+    {
+      "filename": "supplier_contract.txt",
+      "content": "Supplier delivery deadline: the supplier must ship all ordered goods within fourteen business days. Late shipment may trigger a delivery penalty. Invoices are payable within thirty calendar days."
+    },
+    {
+      "filename": "security_policy.txt",
+      "content": "Account security policy: employees must enable multi-factor authentication for every account. Report phishing emails immediately and rotate compromised credentials."
+    },
+    {
+      "filename": "refund_policy.txt",
+      "content": "Refund policy: customers may request a refund for a damaged or defective product within thirty days. The seller covers return shipping for approved refunds."
+    }
+  ],
+  "queries": [
+    {
+      "query": "What is the supplier delivery deadline for shipping ordered goods?",
+      "relevant_documents": [
+        "supplier_contract.txt"
+      ]
+    },
+    {
+      "query": "Which account protection method must employees enable?",
+      "relevant_documents": [
+        "security_policy.txt"
+      ]
+    },
+    {
+      "query": "How can customers get money back for a defective item?",
+      "relevant_documents": [
+        "refund_policy.txt"
+      ]
+    }
+  ]
+}

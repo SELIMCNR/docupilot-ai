@@ -10,6 +10,7 @@ import fitz
 
 from app.config import Settings
 from app.db import Database, utc_now
+from app.services.embeddings import embed_texts
 
 ALLOWED_EXTENSIONS = {".pdf", ".txt", ".md"}
 MIME_TYPES = {".pdf": "application/pdf", ".txt": "text/plain", ".md": "text/markdown"}
@@ -148,6 +149,34 @@ def ingest_document(
         stored_path.unlink(missing_ok=True)
         raise
     return {**document, "chunk_count": len(chunks)}, False
+
+
+def index_document_embeddings(db: Database, document_id: str, settings: Settings) -> int:
+    """Create or refresh embeddings for every chunk belonging to a document."""
+    if not db.get_document(document_id):
+        raise LookupError("Document not found.")
+    if not settings.embedding_api_key:
+        raise ValueError("No embedding API key is configured.")
+    chunks = []
+    offset = 0
+    while True:
+        page = db.get_document_chunks(document_id, limit=100, offset=offset)
+        if not page:
+            break
+        chunks.extend(page)
+        offset += len(page)
+        if len(page) < 100:
+            break
+    if not chunks:
+        return 0
+    vectors = embed_texts([chunk["content"] for chunk in chunks], settings)
+    if len(vectors) != len(chunks):
+        raise ValueError("The embedding provider returned an incomplete result.")
+    records = [
+        (chunk["id"], settings.embedding_model, vector)
+        for chunk, vector in zip(chunks, vectors, strict=True)
+    ]
+    return db.upsert_chunk_embeddings(records)
 
 
 def remove_document(db: Database, document_id: str) -> bool:

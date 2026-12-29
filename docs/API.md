@@ -37,6 +37,18 @@ Document metadata is returned without local storage paths or content hashes.
 
 Returns page-aware chunks for one document. `offset` must be zero or greater; `limit` must be between 1 and 100. The response includes the total chunk count so clients can paginate without downloading the entire document at once. Unknown document IDs return `404`.
 
+## Retrieval status
+
+`GET /retrieval/status`
+
+Returns whether an embedding provider is configured and the total/embedded/missing chunk counts. It never returns API credentials.
+
+## Build or refresh semantic embeddings
+
+`POST /documents/{document_id}/embeddings`
+
+Requires `DOCUPILOT_EMBEDDING_API_KEY` or `OPENAI_API_KEY`. Creates or replaces vectors for every chunk in the selected document. Unknown document IDs return `404`; provider failures return `502`.
+
 ## Search
 
 `POST /search`
@@ -44,11 +56,13 @@ Returns page-aware chunks for one document. `offset` must be zero or greater; `l
 ```json
 {
   "query": "termination notice period",
-  "limit": 5
+  "limit": 5,
+  "retrieval_mode": "hybrid",
+  "document_ids": ["document-id-1"]
 }
 ```
 
-An optional `document_ids` array restricts search to selected documents.
+The optional `retrieval_mode` is `bm25` (default), `semantic`, or `hybrid`. The optional `document_ids` array restricts search to selected documents. Semantic and hybrid modes use cosine similarity over stored chunk vectors; hybrid mode combines BM25 and vector rankings with Reciprocal Rank Fusion. If the provider is unavailable or no compatible vectors are indexed, the response reports the reason and uses BM25 instead.
 
 ## Ask a question
 
@@ -58,7 +72,8 @@ An optional `document_ids` array restricts search to selected documents.
 {
   "question": "How much notice is required before termination?",
   "top_k": 5,
-  "document_ids": ["document-id-1", "document-id-2"]
+  "document_ids": ["document-id-1", "document-id-2"],
+  "retrieval_mode": "semantic"
 }
 ```
 
@@ -80,7 +95,7 @@ Response shape:
 }
 ```
 
-`mode` is one of `retrieval_only`, `llm_grounded`, or `no_match`. The optional `document_ids` field accepts up to 50 IDs and restricts retrieval to those documents. If omitted or empty, all indexed documents are searched. Unknown selected IDs return `404`.
+`mode` is one of `retrieval_only`, `llm_grounded`, or `no_match`. The optional `document_ids` field accepts up to 50 IDs. The optional `retrieval_mode` is `bm25`, `semantic`, or `hybrid`. A `retrieval` diagnostics object reports requested/actual mode and any BM25 fallback reason.
 
 ## Compare documents
 

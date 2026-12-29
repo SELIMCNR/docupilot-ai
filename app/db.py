@@ -64,6 +64,15 @@ class Database:
 
                 CREATE INDEX IF NOT EXISTS idx_chunks_document ON chunks(document_id);
 
+                CREATE TABLE IF NOT EXISTS chunk_embeddings (
+                    chunk_id TEXT PRIMARY KEY REFERENCES chunks(id) ON DELETE CASCADE,
+                    model TEXT NOT NULL,
+                    dimensions INTEGER NOT NULL,
+                    vector_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_chunk_embeddings_model ON chunk_embeddings(model);
+
                 CREATE TABLE IF NOT EXISTS reports (
                     id TEXT PRIMARY KEY,
                     report_type TEXT NOT NULL,
@@ -188,6 +197,84 @@ class Database:
                 (document_id, limit, offset),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def upsert_chunk_embeddings(self, embeddings: list[tuple[str, str, list[float]]]) -> int:
+        if not embeddings:
+            return 0
+        with self.connect() as conn:
+            for chunk_id, model, vector in embeddings:
+                conn.execute(
+                    """INSERT INTO chunk_embeddings (chunk_id, model, dimensions, vector_json, created_at)
+                       VALUES (?, ?, ?, ?, ?)
+                       ON CONFLICT(chunk_id) DO UPDATE SET
+                           model=excluded.model, dimensions=excluded.dimensions,
+                           vector_json=excluded.vector_json, created_at=excluded.created_at""",
+                    (chunk_id, model, len(vector), json.dumps(vector, separators=(",", ":")), utc_now()),
+                )
+        return len(embeddings)
+
+    def get_embedding_stats(self) -> dict[str, int]:
+        with self.connect() as conn:
+            total = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
+            embedded = conn.execute("SELECT COUNT(*) FROM chunk_embeddings").fetchone()[0]
+        return {"total_chunks": total, "embedded_chunks": embedded, "missing_embeddings": total - embedded}
+
+    def count_embeddings(self, document_ids: list[str] | None = None, model: str | None = None) -> int:
+        sql = """SELECT COUNT(*) FROM chunk_embeddings e JOIN chunks c ON c.id=e.chunk_id"""
+        params: list[Any] = []
+        conditions = []
+        if model:
+            conditions.append("e.model=?")
+            params.append(model)
+        if document_ids:
+            placeholders = ",".join("?" for _ in document_ids)
+            conditions.append(f"c.document_id IN ({placeholders})")
+            params.extend(document_ids)
+        if conditions:
+            sql += " WHERE " + " AND ".join(conditions)
+        with self.connect() as conn:
+            return int(conn.execute(sql, params).fetchone()[0])
+
+    def search_similar_chunks(
+        self, query_vector: list[float], limit: int,
+        document_ids: list[str] | None = None, model: str | None = None
+    ) -> list[dict[str, Any]]:
+        from app.services.embeddings import cosine_similarity
+        if not query_vector:
+            return []
+        sql = """SELECT c.id AS chunk_id, c.document_id, d.filename, c.page_number, c.content,
+                        e.vector_json
+                 FROM chunk_embeddings e
+                 JOIN chunks c ON c.id=e.chunk_id
+                 JOIN documents d ON d.id=c.document_id"""
+        params: list[Any] = []
+        conditions = []
+        if model:
+            conditions.append("e.model=?")
+            params.append(model)
+        if document_ids:
+            placeholders = ",".join("?" for _ in document_ids)
+            conditions.append(f"c.document_id IN ({placeholders})")
+            params.extend(document_ids)
+        if conditions:
+            sql += " WHERE " + " AND ".join(conditions)
+        with self.connect() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        results = []
+        for row in rows:
+            try:
+                vector = json.loads(row["vector_json"])
+                if len(vector) != len(query_vector):
+                    continue
+                score = cosine_similarity(query_vector, vector)
+            except (TypeError, ValueError, json.JSONDecodeError):
+                continue
+            item = dict(row)
+            item.pop("vector_json", None)
+            item["rank"] = score
+            results.append(item)
+        results.sort(key=lambda item: item["rank"], reverse=True)
+        return results[:max(1, min(limit, 100))]
 
     def save_report(self, report_id: str, report_type: str, title: str, payload: dict[str, Any]) -> None:
         with self.connect() as conn:

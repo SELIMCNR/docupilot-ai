@@ -41,6 +41,7 @@ def document_options(items: list[dict]) -> dict[str, str]:
 
 
 documents = refresh_documents()
+retrieval_status = api_request("GET", "/retrieval/status") or {}
 with st.sidebar:
     st.subheader("Workspace")
     st.metric("Documents", len(documents))
@@ -51,6 +52,14 @@ with st.sidebar:
         st.caption(f"Indexed chunks: {health.get('chunks', 0)}")
     else:
         st.warning("API connection unavailable")
+    st.divider()
+    st.subheader("Retrieval engine")
+    st.caption(f"BM25 indexed chunks: {retrieval_status.get('total_chunks', 0)}")
+    st.caption(f"Semantic vectors: {retrieval_status.get('embedded_chunks', 0)}")
+    if retrieval_status.get("semantic_configured"):
+        st.success(f"Embeddings ready to build · {retrieval_status.get('embedding_model')}")
+    else:
+        st.info("Semantic search is optional. Configure an embedding API key to enable it.")
 
 tabs = st.tabs(["Overview", "Documents", "AI Assistant", "Search", "Compare", "Reports", "Settings"])
 
@@ -96,6 +105,12 @@ with tabs[1]:
                 if result is not None:
                     st.success("Document deleted.")
                     st.rerun()
+            if retrieval_status.get("semantic_configured"):
+                if st.button("Build / refresh semantic index", key=f"embed-{doc['id']}"):
+                    indexed = api_request("POST", f"/documents/{doc['id']}/embeddings")
+                    if indexed:
+                        st.success(f"Embedded {indexed['embedded_chunks']} chunks.")
+                        st.rerun()
             with st.expander("Preview extracted text"):
                 if st.button("Load first 5 chunks", key=f"preview-{doc['id']}"):
                     preview = api_request("GET", f"/documents/{doc['id']}/chunks", params={"limit": 5, "offset": 0})
@@ -110,6 +125,7 @@ with tabs[2]:
     st.caption("Answers are grounded in retrieved excerpts. Without an LLM key, the app returns source excerpts rather than inventing a generated answer.")
     question = st.text_area("Your question", placeholder="What are the payment terms in the uploaded agreement?", height=100)
     top_k = st.slider("Number of source passages", min_value=1, max_value=10, value=5)
+    qa_mode = st.selectbox("Retrieval strategy", ["bm25", "semantic", "hybrid"], key="qa-retrieval-mode")
     qa_options = document_options(refresh_documents())
     qa_selected = st.multiselect(
         "Limit answers to selected documents (leave empty to search all)",
@@ -117,13 +133,17 @@ with tabs[2]:
         key="qa-document-filter",
     )
     if st.button("Ask DocuPilot", type="primary", disabled=len(question.strip()) < 2):
-        payload = {"question": question, "top_k": top_k}
+        payload = {"question": question, "top_k": top_k, "retrieval_mode": qa_mode}
         if qa_selected:
             payload["document_ids"] = [qa_options[name] for name in qa_selected]
         result = api_request("POST", "/chat/ask", json=payload)
         if result:
             st.markdown(result["answer"])
-            st.caption(f"Mode: {result['mode']}")
+            st.caption(f"Answer mode: {result['mode']}")
+            retrieval = result.get("retrieval", {})
+            st.caption(f"Retrieval: {retrieval.get('actual_mode', 'bm25')}")
+            if retrieval.get("fallback_reason"):
+                st.warning(retrieval["fallback_reason"])
             for citation in result.get("citations", []):
                 with st.expander(f"[{citation['source_id']}] {citation['filename']} · page {citation['page_number']}"):
                     st.write(citation["excerpt"])
@@ -132,6 +152,7 @@ with tabs[3]:
     st.subheader("Search document passages")
     search_query = st.text_input("Search terms", placeholder="termination notice period")
     search_limit = st.slider("Maximum results", 1, 20, 5, key="search-limit")
+    search_mode = st.selectbox("Retrieval strategy", ["bm25", "semantic", "hybrid"], key="search-retrieval-mode")
     search_options = document_options(refresh_documents())
     search_selected = st.multiselect(
         "Search within selected documents (leave empty to search all)",
@@ -139,12 +160,16 @@ with tabs[3]:
         key="search-document-filter",
     )
     if st.button("Search", disabled=len(search_query.strip()) < 2):
-        payload = {"query": search_query, "limit": search_limit}
+        payload = {"query": search_query, "limit": search_limit, "retrieval_mode": search_mode}
         if search_selected:
             payload["document_ids"] = [search_options[name] for name in search_selected]
         result = api_request("POST", "/search", json=payload)
         if result:
             st.write(f"{result['result_count']} matching passages")
+            retrieval = result.get("retrieval", {})
+            st.caption(f"Requested: {retrieval.get('requested_mode', 'bm25')} · Used: {retrieval.get('actual_mode', 'bm25')}")
+            if retrieval.get("fallback_reason"):
+                st.warning(retrieval["fallback_reason"])
             for item in result["results"]:
                 with st.container(border=True):
                     st.markdown(f"**{item['filename']} · page {item['page_number']}**")

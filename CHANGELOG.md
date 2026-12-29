@@ -2,6 +2,26 @@
 
 All notable project changes are documented here.
 
+## [0.3.0] — 2026-12-29
+
+### Added
+- Optional OpenAI-compatible embedding provider with batched vector generation.
+- SQLite chunk embedding storage with document deletion cascade.
+- Semantic cosine-similarity search and hybrid BM25 + vector ranking via Reciprocal Rank Fusion.
+- Per-document semantic indexing endpoint and retrieval status endpoint.
+- Search and Q&A retrieval mode selection with explicit BM25 fallback diagnostics.
+- Versioned retrieval benchmark dataset and Recall@K, MRR, and nDCG@K metrics.
+- Offline evaluation CLI and CI benchmark step.
+
+### Changed
+- API/package version updated to `0.3.0`.
+- BM25 remains the default retrieval mode and does not require an embedding API key.
+
+### Limitations
+- Vector search currently scores stored vectors in Python and is intended for modest local datasets.
+- Semantic/hybrid modes require an embedding API key and explicit document indexing.
+- Cross-encoder reranking is deferred to a later milestone.
+
 ## [0.2.0] — 2026-12-28
 
 ### Added

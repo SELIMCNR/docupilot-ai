@@ -16,7 +16,7 @@ Reads environment variables once at process startup. Database and upload paths a
 
 ### SQLite (`app/db.py`)
 
-Stores document metadata, page-aware text chunks, and saved comparison reports. Foreign keys and a busy timeout are enabled. FTS5 indexes each chunk and stores its document and page metadata as unindexed fields. A SHA-256 unique constraint prevents the same content from being ingested twice.
+Stores document metadata, page-aware text chunks, per-chunk embedding vectors, and saved comparison reports. Foreign keys and a busy timeout are enabled. FTS5 indexes each chunk and stores its document and page metadata as unindexed fields. The `chunk_embeddings` table links vectors to chunks with cascading deletion. A SHA-256 unique constraint prevents the same content from being ingested twice.
 
 ### Ingestion (`app/services/documents.py`)
 
@@ -24,7 +24,11 @@ Accepts only PDF, TXT, and Markdown extensions. It validates size and PDF signat
 
 ### Retrieval (`app/services/retrieval.py`)
 
-Builds a sanitized FTS5 query from user terms and returns ranked source passages. Q&A always returns citation metadata and can be scoped to up to 50 selected document IDs. Without an LLM key, the response is explicitly labeled `retrieval_only` and contains retrieved excerpts, not a synthesized answer. Document chunk previews are paginated so clients can inspect extracted text without loading every chunk at once.
+Supports three modes: BM25 full-text retrieval, semantic cosine similarity over stored embeddings, and hybrid reciprocal-rank fusion. BM25 remains the default. Semantic vectors are generated on demand per document through an optional OpenAI-compatible embeddings endpoint. If the provider is not configured, unavailable, or the selected documents have no compatible vectors, the service falls back to BM25 and includes diagnostics. Q&A always returns citation metadata and can be scoped to selected document IDs. Without a chat LLM key, the response is explicitly labeled `retrieval_only`. Document chunk previews are paginated.
+
+### Embeddings (`app/services/embeddings.py`)
+
+Calls an OpenAI-compatible `/embeddings` endpoint in bounded batches. Vectors are validated for finite numeric values and consistent dimensions before they are persisted. Cosine similarity is implemented in Python to keep the base installation lightweight; this is intended for modest local workspaces.
 
 ### Optional LLM (`app/services/llm.py`)
 
@@ -66,6 +70,7 @@ The database contains:
 - `documents`: one row per unique content hash.
 - `chunks`: extracted text with document, page, and chunk indices.
 - `chunks_fts`: FTS5 full-text index.
+- `chunk_embeddings`: optional JSON vectors indexed by chunk ID and model.
 - `reports`: JSON comparison result snapshots.
 
 ## Security boundaries
@@ -79,4 +84,4 @@ The database contains:
 
 ## Trade-offs
 
-SQLite FTS5 is deterministic and inexpensive, but it is lexical rather than semantic. It may miss paraphrases. Embedding-based retrieval is intentionally left as an extension point instead of making a paid embedding service mandatory.
+SQLite FTS5 is deterministic and inexpensive, but it is lexical rather than semantic. Semantic retrieval requires an optional embedding provider. The current vector implementation scans stored vectors in Python, which keeps deployment simple but does not scale to large corpora. A dedicated ANN index or vector database should be considered only after measuring real workload size and retrieval latency.

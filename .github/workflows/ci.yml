@@ -25,3 +25,5 @@ jobs:
         run: ruff check .
       - name: Tests
         run: pytest -q
+      - name: Offline retrieval evaluation
+        run: python scripts/evaluate_retrieval.py --mode bm25 --k 5

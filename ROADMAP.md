@@ -26,9 +26,21 @@ Build a local-first document intelligence workspace that can ingest business doc
 - Avoid exposing the absolute database path in the public health response.
 - Expand regression tests and run CI on Python 3.11, 3.12, and 3.13.
 
+## Released
+
+### v0.3.0 — Retrieval quality and hybrid search
+
+- Versioned offline evaluation dataset with expected source documents.
+- Recall@K, MRR and nDCG@K evaluation metrics and CLI report.
+- Optional OpenAI-compatible embedding provider and SQLite vector storage.
+- Semantic cosine-similarity retrieval and hybrid BM25 + vector ranking with Reciprocal Rank Fusion.
+- Per-document embedding build/refresh API and Streamlit controls.
+- Explicit BM25 fallback when embeddings are not configured or not indexed.
+- Python 3.11, 3.12 and 3.13 CI includes the offline retrieval evaluation.
+
 ## Planned
 
-### v0.3.0 — Retrieval quality and evaluation
+### v0.4.0 — Retrieval quality and document workflows
 
 **Goals**
 - Make retrieval quality measurable before adding more complex AI behavior.
@@ -36,16 +48,13 @@ Build a local-first document intelligence workspace that can ingest business doc
 - Add an optional, pluggable embedding provider rather than requiring a hosted service.
 
 **Planned work**
-- A small, versioned evaluation dataset with expected source documents/pages.
-- Retrieval metrics such as Recall@K, MRR, and nDCG@K.
-- Optional vector index and hybrid BM25 + vector retrieval.
-- Configurable reranking with explicit latency and cost reporting.
-- Tests for empty results, multilingual text, repeated chunks, and ranking stability.
+- Optional cross-encoder reranking with explicit latency and cost reporting.
+- Better multilingual and mixed-language evaluation coverage.
+- Tests for repeated chunks, large workspaces, ranking stability, and embedding model migrations.
 
 **Acceptance criteria**
-- Evaluation can run offline and produces a reproducible report.
-- Lexical-only mode remains the default and requires no API key.
-- Hybrid retrieval can be enabled or disabled by configuration.
+- Reranking can be disabled independently of BM25 and vector retrieval.
+- Quality and latency changes are measured against the versioned baseline.
 - Every returned passage retains document ID, filename, and page number.
 
 ### v0.4.0 — Document formats and analysis workflow
