@@ -4,17 +4,17 @@ from __future__ import annotations
 from typing import Annotated, Any
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from app import __version__
-from app.config import Settings
-from app.config import settings as default_settings
+from app.config import Settings, settings as default_settings
 from app.db import Database
 from app.schemas import AskRequest, CompareRequest, SearchRequest
 from app.services.compare import compare_documents
 from app.services.documents import DocumentError, index_document_embeddings, ingest_document, remove_document
 from app.services.embeddings import EmbeddingProviderError
 from app.services.llm import LLMProviderError
+from app.services.report_export import render_report_html, render_report_pdf
 from app.services.retrieval import answer_question, search_documents
 
 
@@ -193,6 +193,24 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
         if not report:
             raise HTTPException(status_code=404, detail="Report not found.")
         return report
+
+    @application.get("/reports/{report_id}/export", tags=["analysis"])
+    async def export_report(report_id: str, format: str = Query(default="html", pattern="^(html|pdf)$")):
+        report = db.get_report(report_id)
+        if not report:
+            raise HTTPException(status_code=404, detail="Report not found.")
+        filename = f"docupilot-report-{report_id}"
+        if format == "html":
+            return Response(
+                content=render_report_html(report),
+                media_type="text/html; charset=utf-8",
+                headers={"Content-Disposition": f'attachment; filename="{filename}.html"'},
+            )
+        return Response(
+            content=render_report_pdf(report),
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{filename}.pdf"'},
+        )
 
     return application
 

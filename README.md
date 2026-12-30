@@ -2,14 +2,15 @@
 
 **An AI-powered document intelligence workspace with source-grounded retrieval, full-text search, document comparison, and an optional OpenAI-compatible LLM provider.**
 
-DocuPilot AI is a local-first portfolio project for learning and demonstrating practical AI application development. It ingests PDF, TXT, and Markdown documents, preserves page-level source metadata, indexes text with SQLite FTS5, retrieves relevant passages, and returns explicit citations. When no LLM provider is configured, it switches to retrieval-only mode and shows source excerpts instead of pretending to generate an AI answer.
+DocuPilot AI is a local-first document intelligence workspace. It ingests PDF, DOCX, TXT, and Markdown files, preserves page or paragraph/table source locations, indexes text with SQLite FTS5, supports optional semantic retrieval, and returns explicit citations. When no LLM provider is configured, it switches to retrieval-only mode and shows source excerpts instead of pretending to generate an AI answer.
 
-> **Current version:** `0.3.0` · **Status:** Early development release. This version adds optional semantic embeddings, semantic retrieval, hybrid BM25 + vector ranking, and an offline retrieval evaluation benchmark. OCR for scanned PDFs, authentication, and multi-user access are not included yet.
+> **Current version:** `0.4.0` · **Status:** Early development release. This version adds DOCX extraction, optional OCR for scanned PDFs, source-aware citations, and downloadable HTML/PDF comparison reports. Authentication and multi-user access are not included yet.
 
 ## Features
 
-- Upload PDF, TXT, and Markdown documents.
-- Extract PDF text page by page and preserve page numbers.
+- Upload PDF, DOCX, TXT, and Markdown documents.
+- Extract PDF text page by page and DOCX paragraphs/table rows with source locations.
+- Optional CPU-based OCR for scanned PDF pages using Tesseract (disabled by default).
 - Split text into overlapping chunks with configurable limits.
 - Index and search chunks using SQLite FTS5 (BM25 ranking).
 - Optional semantic retrieval using OpenAI-compatible embedding APIs.
@@ -23,6 +24,7 @@ DocuPilot AI is a local-first portfolio project for learning and demonstrating p
 - Optional OpenAI-compatible chat-completions provider.
 - Retrieval-only mode without an API key.
 - Heuristic document comparison with a saved report and explicit limitations.
+- Export comparison reports as self-contained HTML or PDF with escaped source excerpts.
 - FastAPI REST API with generated OpenAPI documentation.
 - Streamlit interface for upload, search, Q&A, comparison, and reports.
 - Docker Compose setup for API and UI.
@@ -58,6 +60,9 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for implementation details and 
 - Python 3.11 or newer.
 - SQLite built with FTS5 support (standard recent Python builds generally include it).
 - For PDF text extraction: PyMuPDF.
+- For DOCX extraction: python-docx (installed automatically).
+- For PDF reports: ReportLab (installed automatically).
+- Optional OCR: install `pip install -e ".[ocr]"` and the Tesseract OCR executable.
 - Optional: an OpenAI-compatible API key for generated answers. No key is required for upload, indexing, search, retrieval-only Q&A, or comparison.
 
 ## Quick start — Windows PowerShell
@@ -126,6 +131,10 @@ DOCUPILOT_LLM_TIMEOUT=45
 
 The chat API key is read from the environment and is never returned by an endpoint. Do not commit `.env`. You can point `OPENAI_BASE_URL` to another OpenAI-compatible service. Use a provider endpoint you trust.
 
+### Optional OCR for scanned PDFs
+
+OCR is disabled by default. Install the Python extra with `pip install -e ".[ocr]"`, then install the Tesseract executable separately and make sure it is on `PATH`. Set `DOCUPILOT_OCR_ENABLED=true` and select installed language packs with `DOCUPILOT_OCR_LANGUAGES=eng` or `tur+eng`. The Docker image includes Tesseract and English/Turkish language data. OCR runs on CPU; it does not need a GPU. Only PDF pages with no selectable text are sent to OCR.
+
 ### Optional semantic retrieval
 
 Semantic retrieval uses a separate OpenAI-compatible embeddings endpoint. Configure `DOCUPILOT_EMBEDDING_API_KEY`, `DOCUPILOT_EMBEDDING_BASE_URL`, and `DOCUPILOT_EMBEDDING_MODEL` in `.env`. The embedding key falls back to `OPENAI_API_KEY` when a separate key is not provided. After configuring it, open the Documents tab and build a semantic index for each document. BM25 works without any embedding key and is the default. Semantic and hybrid requests clearly report when they fall back to BM25.
@@ -137,7 +146,7 @@ When the key is missing or empty, `/chat/ask` returns relevant passages in `retr
 | Method | Endpoint | Purpose |
 |---|---|---|
 | `GET` | `/health` | Database and index health |
-| `POST` | `/documents/upload` | Upload PDF, TXT, or Markdown |
+| `POST` | `/documents/upload` | Upload PDF, DOCX, TXT, or Markdown |
 | `GET` | `/documents` | List indexed documents |
 | `GET` | `/documents/{id}` | Read document metadata |
 | `GET` | `/documents/{id}/chunks?offset=0&limit=20` | Read extracted text chunks with pagination |
@@ -148,6 +157,8 @@ When the key is missing or empty, `/chat/ask` returns relevant passages in `retr
 | `POST` | `/chat/ask` | Retrieve source-grounded passages and optionally generate an answer |
 | `POST` | `/documents/compare` | Compare two documents using lexical signals |
 | `GET` | `/reports/{id}` | Retrieve a saved comparison report |
+| `GET` | `/reports/{id}/export?format=html` | Download a safe HTML comparison report |
+| `GET` | `/reports/{id}/export?format=pdf` | Download a PDF comparison report |
 
 See [docs/API.md](docs/API.md) for request and response examples.
 
@@ -213,11 +224,11 @@ The test suite covers document upload, content-hash deduplication, PDF page meta
 
 ## Current limitations
 
-1. Scanned PDFs without selectable text are rejected. OCR is not enabled.
+1. OCR is optional and requires the Tesseract executable plus its requested language data.
 2. Semantic retrieval requires an OpenAI-compatible embedding API key and a per-document indexing step. Core BM25 search remains offline and free of embedding API calls.
 3. Vector search currently scans the SQLite vector table in Python and is intended for small local workspaces, not large-scale multi-tenant workloads.
-3. Document comparison is a transparent lexical heuristic, not a legal or semantic equivalence checker.
-4. The LLM provider is optional and requires an external provider key for generated answers.
+4. Document comparison is a transparent lexical heuristic, not a legal or semantic equivalence checker.
+5. The LLM provider is optional and requires an external provider key for generated answers.
 5. Authentication, multi-user workspaces, and fine-grained document permissions are not included.
 6. The Streamlit interface has not yet been verified on a physical mobile device.
 
@@ -230,7 +241,7 @@ The roadmap is milestone-based, not a promise of fixed delivery dates. Prioritie
 | `0.1.0` | Core ingestion, lexical retrieval, comparison, API and UI | Released |
 | `0.2.0` | Scoped Q&A, paginated chunk preview, configuration validation and expanded CI | Released |
 | `0.3.0` | Retrieval evaluation, optional embeddings, semantic search and hybrid ranking | Released |
-| `0.4.0` | More document formats, OCR adapter and exportable reports | Planned |
+| `0.4.0` | DOCX, optional OCR, source-aware citations and HTML/PDF reports | Released |
 | `0.5.0` | Authentication, authorization, tenant isolation and auditability | Planned |
 | `1.0.0` | Stable migrations, backup/restore, performance and security sign-off | Planned |
 

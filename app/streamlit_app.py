@@ -71,16 +71,16 @@ with tabs[0]:
     st.subheader("Recent documents")
     if documents:
         st.dataframe(
-            [{"Name": d["filename"], "Pages": d["page_count"], "Chunks": d["chunk_count"], "Uploaded": d["uploaded_at"][:19]} for d in documents[:8]],
+            [{"Name": d["filename"], "Source units": d["page_count"], "Chunks": d["chunk_count"], "Uploaded": d["uploaded_at"][:19]} for d in documents[:8]],
             use_container_width=True,
             hide_index=True,
         )
     else:
-        st.info("Upload a PDF, TXT or Markdown file in the Documents tab to get started.")
+        st.info("Upload a PDF, DOCX, TXT or Markdown file in the Documents tab to get started.")
 
 with tabs[1]:
     st.subheader("Upload documents")
-    uploads = st.file_uploader("Choose PDF, TXT or Markdown files", type=["pdf", "txt", "md"], accept_multiple_files=True)
+    uploads = st.file_uploader("Choose PDF, DOCX, TXT or Markdown files", type=["pdf", "docx", "txt", "md"], accept_multiple_files=True)
     if st.button("Upload selected files", type="primary", disabled=not uploads):
         progress = st.progress(0)
         for index, uploaded in enumerate(uploads, start=1):
@@ -99,7 +99,7 @@ with tabs[1]:
         with st.container(border=True):
             left, right = st.columns([5, 1])
             left.markdown(f"**{doc['filename']}**")
-            left.caption(f"{doc['page_count']} pages · {doc['chunk_count']} chunks · {doc['size_bytes']:,} bytes")
+            left.caption(f"{doc['page_count']} source units · {doc['chunk_count']} chunks · {doc['size_bytes']:,} bytes")
             if right.button("Delete", key=f"delete-{doc['id']}"):
                 result = api_request("DELETE", f"/documents/{doc['id']}")
                 if result is not None:
@@ -117,7 +117,8 @@ with tabs[1]:
                     if preview:
                         st.caption(f"Showing {len(preview['results'])} of {preview['total_chunks']} chunks")
                         for chunk in preview["results"]:
-                            st.markdown(f"**Page {chunk['page_number']} · Chunk {chunk['chunk_index'] + 1}**")
+                            location = chunk.get("source_location") or f"Page {chunk['page_number']}"
+                            st.markdown(f"**{location} · Chunk {chunk['chunk_index'] + 1}**")
                             st.write(chunk["content"])
 
 with tabs[2]:
@@ -145,7 +146,8 @@ with tabs[2]:
             if retrieval.get("fallback_reason"):
                 st.warning(retrieval["fallback_reason"])
             for citation in result.get("citations", []):
-                with st.expander(f"[{citation['source_id']}] {citation['filename']} · page {citation['page_number']}"):
+                location = citation.get("source_location") or f"page {citation['page_number']}"
+                with st.expander(f"[{citation['source_id']}] {citation['filename']} · {location}"):
                     st.write(citation["excerpt"])
 
 with tabs[3]:
@@ -172,7 +174,8 @@ with tabs[3]:
                 st.warning(retrieval["fallback_reason"])
             for item in result["results"]:
                 with st.container(border=True):
-                    st.markdown(f"**{item['filename']} · page {item['page_number']}**")
+                    location = item.get("source_location") or f"page {item['page_number']}"
+                    st.markdown(f"**{item['filename']} · {location}**")
                     st.write(item["excerpt"])
 
 with tabs[4]:
@@ -203,6 +206,8 @@ with tabs[4]:
                 st.write(", ".join(result["shared_terms"]) or "None")
                 st.warning("This is a lexical comparison, not a legal or semantic conclusion. Review the passages before making decisions.")
                 st.code(result["report_id"])
+                st.link_button("Download HTML report", f"{API_URL}/reports/{result['report_id']}/export?format=html")
+                st.link_button("Download PDF report", f"{API_URL}/reports/{result['report_id']}/export?format=pdf")
 
 with tabs[5]:
     st.subheader("Saved reports")
@@ -211,10 +216,12 @@ with tabs[5]:
         report = api_request("GET", f"/reports/{report_id.strip()}")
         if report:
             st.json(report["payload"])
+            st.link_button("Download HTML report", f"{API_URL}/reports/{report_id.strip()}/export?format=html")
+            st.link_button("Download PDF report", f"{API_URL}/reports/{report_id.strip()}/export?format=pdf")
 
 with tabs[6]:
     st.subheader("Settings")
     st.write(f"API endpoint: `{API_URL}`")
     st.write("Document storage is local to the API host.")
     st.write("LLM mode is configured on the API server with environment variables.")
-    st.info("No API key is required for document extraction, indexing or search. Retrieval-only mode is used when no LLM provider is configured.")
+    st.info("BM25 search and DOCX/PDF text extraction do not require API keys. Semantic search, generated answers and OCR are optional provider/system features configured on the API server.")

@@ -36,32 +36,27 @@ Build a local-first document intelligence workspace that can ingest business doc
 - Explicit BM25 fallback when embeddings are not configured or not indexed.
 - Python 3.11, 3.12 and 3.13 CI includes the offline retrieval evaluation.
 
-## Planned
+### v0.4.0 — Document formats and report exports (released)
 
-### v0.4.0 — Document formats and retrieval workflows
+- DOCX paragraph and table-row extraction with stable source-location labels.
+- Optional Tesseract OCR for scanned PDF pages, disabled by default.
+- HTML and PDF exports for saved comparison reports.
+- Source-aware search results, Q&A citations, and comparison excerpts.
+- SQLite migration that preserves existing chunks and rebuilds the FTS5 index when source-location metadata is introduced.
+- Regression tests for DOCX extraction, legacy database migration, HTML escaping, and PDF export.
 
-**Goals**
+### v0.4.1 — Retrieval refinement (planned)
 
-- Support more real-world source documents and make analysis output easier to share.
-- Improve retrieval quality without making paid services mandatory.
-- Preserve source traceability across every retrieval mode.
-
-**Planned work**
-
-- DOCX extraction with paragraph/page limitations clearly documented.
-- Optional OCR adapter for scanned PDFs, with language-pack and runtime requirements documented.
 - Optional cross-encoder reranking with explicit latency and cost reporting.
 - Better multilingual and mixed-language evaluation coverage.
-- Structured document metadata and lightweight tags/collections.
-- Exportable HTML and PDF comparison reports with source references.
-- Improved preview experience and chunk-level source navigation.
+- Structured document metadata, tags, and lightweight collections.
+- Improved large-corpus retrieval benchmarks and chunk-level source navigation.
 
 **Acceptance criteria**
 
-- Each enabled format has valid, malformed, empty, and size-limit tests.
-- OCR and reranking are optional; the BM25-only installation remains lightweight.
+- Reranking can be disabled independently of BM25 and vector retrieval.
 - Quality and latency changes are measured against the versioned retrieval baseline.
-- Exported reports include methodology and limitations, not just generated conclusions.
+- Every returned passage retains document ID, filename, and page/paragraph/table location.
 
 ### v0.5.0 — Secure team deployment
 

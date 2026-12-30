@@ -2,6 +2,24 @@
 
 All notable project changes are documented here.
 
+## [0.4.0] — 2026-12-30
+
+### Added
+- DOCX ingestion for paragraphs and table rows using python-docx.
+- Source-location metadata for PDF pages, DOCX paragraphs/table rows, and text files.
+- Optional CPU-based OCR for scanned PDF pages with Tesseract; disabled by default.
+- Downloadable HTML and PDF exports for saved comparison reports.
+- Streamlit links for report downloads.
+- SQLite migration that preserves old chunk records and rebuilds FTS5 with source-location metadata.
+
+### Changed
+- Search results and Q&A citations now display source locations.
+- API/package version updated to `0.4.0`.
+- Docker image installs Tesseract and English/Turkish language data.
+
+### Tests
+- Added DOCX paragraph/table extraction, malformed DOCX, legacy database migration, HTML escaping, and PDF report export tests.
+
 ## [0.3.0] — 2026-12-29
 
 ### Added

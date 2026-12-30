@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from io import BytesIO
+
 import pymupdf as fitz
+from docx import Document
 
 
 def test_upload_txt_and_list_documents(client):
@@ -81,3 +84,65 @@ def test_health_does_not_expose_database_filesystem_path(client):
     response = client.get("/health")
     assert response.status_code == 200
     assert "database" not in response.json()
+
+
+def test_upload_docx_extracts_paragraphs_and_table_rows(client):
+    document = Document()
+    document.add_heading("Service Agreement", level=1)
+    document.add_paragraph("The supplier must deliver replacement parts within ten business days.")
+    table = document.add_table(rows=2, cols=2)
+    table.cell(0, 0).text = "Item"
+    table.cell(0, 1).text = "Payment term"
+    table.cell(1, 0).text = "Invoice"
+    table.cell(1, 1).text = "Net thirty days"
+    stream = BytesIO()
+    document.save(stream)
+
+    response = client.post(
+        "/documents/upload",
+        files={
+            "file": (
+                "service-agreement.docx",
+                stream.getvalue(),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+    )
+    assert response.status_code == 201
+    result = response.json()
+    assert result["filename"] == "service-agreement.docx"
+    assert result["media_type"].endswith("wordprocessingml.document")
+
+    chunks = client.get(f"/documents/{result['id']}/chunks", params={"limit": 20}).json()["results"]
+    locations = {item["source_location"] for item in chunks}
+    assert "Paragraph 1 (Heading 1)" in locations
+    assert "Paragraph 2" in locations
+    assert "Table 1, Row 1" in locations
+    assert "Table 1, Row 2" in locations
+
+    search = client.post("/search", json={"query": "replacement parts", "limit": 5})
+    assert search.status_code == 200
+    assert search.json()["results"][0]["source_location"] == "Paragraph 2"
+
+
+def test_invalid_docx_is_rejected(client):
+    response = client.post(
+        "/documents/upload",
+        files={"file": ("broken.docx", b"PK this is not a valid Office archive", "application/octet-stream")},
+    )
+    assert response.status_code == 400
+    assert "could not be opened" in response.json()["detail"]
+
+
+def test_scanned_pdf_requires_explicit_ocr_configuration(client):
+    pdf = fitz.open()
+    pdf.new_page()
+    payload = pdf.tobytes()
+    pdf.close()
+
+    response = client.post(
+        "/documents/upload",
+        files={"file": ("scanned.pdf", payload, "application/pdf")},
+    )
+    assert response.status_code == 400
+    assert "Enable OCR" in response.json()["detail"]

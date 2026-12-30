@@ -15,6 +15,7 @@ def _public_result(row: dict[str, Any], score: float, method: str) -> dict[str, 
         "document_id": row["document_id"],
         "filename": row["filename"],
         "page_number": row["page_number"],
+        "source_location": row.get("source_location") or f"Page {row['page_number']}",
         "excerpt": row["content"],
         "rank": round(float(score), 8),
         "retrieval_method": method,
@@ -131,13 +132,14 @@ def answer_question(
     for index, source in enumerate(sources, start=1):
         label = f"S{index}"
         labeled_context.append(
-            f"[{label}] Document: {source['filename']} | Page: {source['page_number']}\n{source['excerpt']}"
+            f"[{label}] Document: {source['filename']} | {source['source_location']}\n{source['excerpt']}"
         )
         citations.append({
             "source_id": label,
             "document_id": source["document_id"],
             "filename": source["filename"],
             "page_number": source["page_number"],
+            "source_location": source["source_location"],
             "excerpt": source["excerpt"],
         })
 

@@ -21,7 +21,7 @@ Example response:
 
 `POST /documents/upload` as `multipart/form-data`, field name `file`.
 
-Supported extensions: `.pdf`, `.txt`, `.md`.
+Supported extensions: `.pdf`, `.docx`, `.txt`, `.md`. DOCX paragraphs and table rows receive source-location labels. PDF citations use page labels. OCR can be enabled for scanned PDFs through the optional Tesseract configuration.
 
 The same file content is idempotent: an existing document record is returned with `duplicate: true` rather than being indexed again.
 
@@ -35,7 +35,7 @@ Document metadata is returned without local storage paths or content hashes.
 
 `GET /documents/{document_id}/chunks?offset=0&limit=20`
 
-Returns page-aware chunks for one document. `offset` must be zero or greater; `limit` must be between 1 and 100. The response includes the total chunk count so clients can paginate without downloading the entire document at once. Unknown document IDs return `404`.
+Returns source-aware chunks for one document. PDF chunks use page labels, DOCX chunks use paragraph/table-row labels, and text files use a text-file label. `offset` must be zero or greater; `limit` must be between 1 and 100. Unknown document IDs return `404`.
 
 ## Retrieval status
 
@@ -89,6 +89,7 @@ Response shape:
       "document_id": "...",
       "filename": "contract.pdf",
       "page_number": 4,
+      "source_location": "Page 4",
       "excerpt": "..."
     }
   ]
@@ -113,3 +114,11 @@ The response includes a report ID, lexical overlap estimate, shared terms, terms
 ## Retrieve a report
 
 `GET /reports/{report_id}`
+
+## Export a report
+
+`GET /reports/{report_id}/export?format=html`
+
+`GET /reports/{report_id}/export?format=pdf`
+
+Returns an attachment with a report ID-based filename. HTML source excerpts are escaped before rendering. PDF output embeds the ReportLab Vera font for extended Latin characters. Supported formats are `html` and `pdf`; unknown formats return `422`.

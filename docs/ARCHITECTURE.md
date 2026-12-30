@@ -20,7 +20,7 @@ Stores document metadata, page-aware text chunks, per-chunk embedding vectors, a
 
 ### Ingestion (`app/services/documents.py`)
 
-Accepts only PDF, TXT, and Markdown extensions. It validates size and PDF signature, uses generated storage names rather than user paths, extracts PDF text per page, splits content into overlapping chunks, and writes metadata and index entries. Scanned PDFs without selectable text are rejected explicitly.
+Accepts PDF, DOCX, TXT, and Markdown files. It validates upload size and format signatures, uses generated storage names rather than user paths, extracts PDF text per page and DOCX content by paragraph/table row, and stores a source-location label on every chunk. Optional Tesseract OCR processes PDF pages without selectable text when explicitly enabled. Existing SQLite databases receive an idempotent source-location migration and FTS5 index rebuild.
 
 ### Retrieval (`app/services/retrieval.py`)
 
@@ -38,16 +38,20 @@ Calls an OpenAI-compatible `/chat/completions` endpoint. The system instruction 
 
 Compares normalized term sets and returns shared and document-specific terms with sample passages. It labels the result as a lexical heuristic and warns against treating it as legal or semantic equivalence.
 
+### Report export (`app/services/report_export.py`)
+
+Renders stored comparison payloads as HTML and PDF attachments. HTML content is escaped before insertion, and PDF output uses an embedded Vera font to support extended Latin text.
+
 ### Streamlit (`app/streamlit_app.py`)
 
-Provides document upload, listing, deletion, Q&A, passage search, comparison, and report retrieval. It talks to the API rather than accessing SQLite directly.
+Provides document upload, listing, deletion, Q&A, passage search, comparison, and report download links. It talks to the API rather than accessing SQLite directly.
 
 ## Data flow
 
 1. User uploads a file through Streamlit or the REST API.
 2. The ingestion service validates and extracts text.
 3. Text is split into page-aware chunks.
-4. Metadata and chunks are committed to SQLite; chunk text is also inserted into FTS5.
+4. Metadata, chunks, and source-location labels are committed to SQLite; chunk text is also inserted into FTS5.
 5. Search retrieves ranked chunks with filename and page number, optionally within selected documents.
 6. Q&A either displays retrieved passages or sends the passages to an optional LLM provider, optionally within selected documents.
 7. Clients can request page-aware chunks with offset/limit pagination.
@@ -68,7 +72,7 @@ data/
 The database contains:
 
 - `documents`: one row per unique content hash.
-- `chunks`: extracted text with document, page, and chunk indices.
+- `chunks`: extracted text with document, source-location, page/unit, and chunk indices.
 - `chunks_fts`: FTS5 full-text index.
 - `chunk_embeddings`: optional JSON vectors indexed by chunk ID and model.
 - `reports`: JSON comparison result snapshots.

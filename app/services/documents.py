@@ -4,16 +4,23 @@ from __future__ import annotations
 import hashlib
 import re
 import uuid
+from io import BytesIO
 from pathlib import Path
 
 import pymupdf as fitz
+from docx import Document as DocxDocument
 
 from app.config import Settings
 from app.db import Database, utc_now
 from app.services.embeddings import embed_texts
 
-ALLOWED_EXTENSIONS = {".pdf", ".txt", ".md"}
-MIME_TYPES = {".pdf": "application/pdf", ".txt": "text/plain", ".md": "text/markdown"}
+ALLOWED_EXTENSIONS = {".pdf", ".txt", ".md", ".docx"}
+MIME_TYPES = {
+    ".pdf": "application/pdf",
+    ".txt": "text/plain",
+    ".md": "text/markdown",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
 
 
 class DocumentError(ValueError):
@@ -26,7 +33,8 @@ def _safe_filename(filename: str) -> str:
     return name[:160] or "document"
 
 
-def _extract_pages(content: bytes, extension: str, max_pdf_pages: int) -> list[tuple[int, str]]:
+def _extract_sections(content: bytes, extension: str, settings: Settings) -> list[tuple[int, str, str]]:
+    """Return (unit number, source location, text) tuples for each source section."""
     if extension == ".pdf":
         if not content.startswith(b"%PDF-"):
             raise DocumentError("The file extension is PDF, but the file signature is invalid.")
@@ -39,14 +47,70 @@ def _extract_pages(content: bytes, extension: str, max_pdf_pages: int) -> list[t
                 raise DocumentError("Password-protected PDFs are not supported in this version.")
             if pdf.page_count == 0:
                 raise DocumentError("The PDF contains no pages.")
-            if pdf.page_count > max_pdf_pages:
-                raise DocumentError(f"The PDF exceeds the {max_pdf_pages}-page limit.")
-            pages = [(index + 1, page.get_text("text").strip()) for index, page in enumerate(pdf)]
+            if pdf.page_count > settings.max_pdf_pages:
+                raise DocumentError(f"The PDF exceeds the {settings.max_pdf_pages}-page limit.")
+            sections = []
+            for index, page in enumerate(pdf, start=1):
+                text = page.get_text("text").strip()
+                if not text and settings.ocr_enabled:
+                    try:
+                        import pytesseract
+                        from PIL import Image
+                    except ImportError as exc:
+                        raise DocumentError(
+                            "OCR is enabled but optional dependencies are missing. Install with: pip install -e '.[ocr]'."
+                        ) from exc
+                    try:
+                        image_bytes = page.get_pixmap(dpi=220, alpha=False).tobytes("png")
+                        image = Image.open(BytesIO(image_bytes))
+                        text = pytesseract.image_to_string(image, lang=settings.ocr_languages).strip()
+                    except pytesseract.TesseractNotFoundError as exc:
+                        raise DocumentError(
+                            "Tesseract OCR executable was not found. Install Tesseract and add it to PATH."
+                        ) from exc
+                    except pytesseract.TesseractError as exc:
+                        raise DocumentError(
+                            "Tesseract OCR failed. Check that the requested language packs are installed."
+                        ) from exc
+                if text:
+                    sections.append((index, f"Page {index}", text))
         finally:
             pdf.close()
-        if not any(text for _, text in pages):
-            raise DocumentError("No selectable text was found. Scanned PDFs need OCR, which is not enabled.")
-        return pages
+        if not sections:
+            if settings.ocr_enabled:
+                raise DocumentError("No readable text was found, even after OCR.")
+            raise DocumentError("No selectable text was found. Enable OCR to process scanned PDFs.")
+        return sections
+
+    if extension == ".docx":
+        if not content.startswith(b"PK"):
+            raise DocumentError("The file extension is DOCX, but the file is not a valid Office document.")
+        try:
+            document = DocxDocument(BytesIO(content))
+        except Exception as exc:
+            raise DocumentError("The DOCX document could not be opened. It may be damaged or invalid.") from exc
+        sections: list[tuple[int, str, str]] = []
+        unit_number = 0
+        for paragraph_number, paragraph in enumerate(document.paragraphs, start=1):
+            text = paragraph.text.strip()
+            if not text:
+                continue
+            unit_number += 1
+            style = getattr(paragraph.style, "name", "Text") if paragraph.style else "Text"
+            location = f"Paragraph {paragraph_number}"
+            if style and style != "Normal":
+                location += f" ({style})"
+            sections.append((unit_number, location, text))
+        for table_number, table in enumerate(document.tables, start=1):
+            for row_number, row in enumerate(table.rows, start=1):
+                cells = [cell.text.strip().replace("\n", " / ") for cell in row.cells]
+                text = " | ".join(value for value in cells if value)
+                if text:
+                    unit_number += 1
+                    sections.append((unit_number, f"Table {table_number}, Row {row_number}", text))
+        if not sections:
+            raise DocumentError("The DOCX document contains no readable paragraphs or table rows.")
+        return sections
 
     try:
         text = content.decode("utf-8-sig")
@@ -55,7 +119,7 @@ def _extract_pages(content: bytes, extension: str, max_pdf_pages: int) -> list[t
     text = text.replace("\x00", "").strip()
     if not text:
         raise DocumentError("The document is empty.")
-    return [(1, text)]
+    return [(1, "Text file", text)]
 
 
 def _split_text(text: str, chunk_size: int, overlap: int) -> list[str]:
@@ -84,8 +148,7 @@ def _split_text(text: str, chunk_size: int, overlap: int) -> list[str]:
             chunks.append(piece)
         if end >= length:
             break
-        next_start = max(start + 1, end - overlap)
-        start = next_start
+        start = max(start + 1, end - overlap)
     return chunks
 
 
@@ -99,7 +162,7 @@ def ingest_document(
     safe_name = _safe_filename(filename)
     extension = Path(safe_name).suffix.lower()
     if extension not in ALLOWED_EXTENSIONS:
-        raise DocumentError("Unsupported file type. Upload a PDF, TXT or Markdown file.")
+        raise DocumentError("Unsupported file type. Upload a PDF, DOCX, TXT or Markdown file.")
     if not content:
         raise DocumentError("The uploaded file is empty.")
     if len(content) > settings.max_upload_bytes:
@@ -112,7 +175,7 @@ def ingest_document(
         existing["chunk_count"] = len(db.get_document_chunks(existing["id"]))
         return existing, True
 
-    pages = _extract_pages(content, extension, settings.max_pdf_pages)
+    sections = _extract_sections(content, extension, settings)
     document_id = str(uuid.uuid4())
     stored_name = f"{document_id}{extension}"
     settings.storage_path.mkdir(parents=True, exist_ok=True)
@@ -127,16 +190,17 @@ def ingest_document(
         "size_bytes": len(content),
         "sha256": digest,
         "stored_path": str(stored_path.resolve()),
-        "page_count": len(pages),
+        "page_count": len(sections),
         "uploaded_at": uploaded_at,
-        "extracted_chars": sum(len(text) for _, text in pages),
+        "extracted_chars": sum(len(text) for _, _, text in sections),
     }
     chunks: list[dict] = []
-    for page_number, page_text in pages:
-        for index, part in enumerate(_split_text(page_text, settings.chunk_size, settings.chunk_overlap)):
+    for unit_number, source_location, section_text in sections:
+        for index, part in enumerate(_split_text(section_text, settings.chunk_size, settings.chunk_overlap)):
             chunks.append({
                 "id": str(uuid.uuid4()),
-                "page_number": page_number,
+                "page_number": unit_number,
+                "source_location": source_location,
                 "chunk_index": index,
                 "content": part,
             })

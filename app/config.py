@@ -11,6 +11,18 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 load_dotenv(PROJECT_ROOT / ".env", override=False)
 
 
+def _env_bool(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    value = raw.strip().lower()
+    if value in {"1", "true", "yes", "on"}:
+        return True
+    if value in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(f"{name} must be a boolean value")
+
+
 def _env_int(name: str, default: int, *, allow_zero: bool = False) -> int:
     raw = os.getenv(name)
     if raw is None:
@@ -46,6 +58,8 @@ class Settings:
     embedding_timeout_seconds: int = _env_int("DOCUPILOT_EMBEDDING_TIMEOUT", 45)
     hybrid_bm25_weight: float = float(os.getenv("DOCUPILOT_HYBRID_BM25_WEIGHT", "0.5"))
     hybrid_semantic_weight: float = float(os.getenv("DOCUPILOT_HYBRID_SEMANTIC_WEIGHT", "0.5"))
+    ocr_enabled: bool = _env_bool("DOCUPILOT_OCR_ENABLED", False)
+    ocr_languages: str = os.getenv("DOCUPILOT_OCR_LANGUAGES", "eng")
 
     def __post_init__(self) -> None:
         if self.max_upload_bytes <= 0:
@@ -68,6 +82,8 @@ class Settings:
             raise ValueError("hybrid_semantic_weight must be between 0 and 1")
         if not self.embedding_model.strip():
             raise ValueError("embedding_model cannot be empty")
+        if not self.ocr_languages.strip():
+            raise ValueError("ocr_languages cannot be empty")
 
 
 settings = Settings()

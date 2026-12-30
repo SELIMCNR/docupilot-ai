@@ -56,6 +56,7 @@ class Database:
                     id TEXT PRIMARY KEY,
                     document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
                     page_number INTEGER NOT NULL,
+                    source_location TEXT NOT NULL DEFAULT 'Page 1',
                     chunk_index INTEGER NOT NULL,
                     content TEXT NOT NULL,
                     created_at TEXT NOT NULL,
@@ -82,14 +83,33 @@ class Database:
                 );
                 """
             )
+            chunk_columns = {row["name"] for row in conn.execute("PRAGMA table_info(chunks)")}
+            if "source_location" not in chunk_columns:
+                conn.execute("ALTER TABLE chunks ADD COLUMN source_location TEXT NOT NULL DEFAULT 'Page 1'")
+                conn.execute(
+                    "UPDATE chunks SET source_location = 'Page ' || page_number WHERE page_number > 1"
+                )
+
+            fts_columns = {row["name"] for row in conn.execute("PRAGMA table_info(chunks_fts)")}
+            rebuild_fts = bool(fts_columns) and "source_location" not in fts_columns
+            if rebuild_fts:
+                conn.execute("DROP TABLE chunks_fts")
             try:
                 conn.execute(
                     """CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
                         content, chunk_id UNINDEXED, document_id UNINDEXED,
-                        filename UNINDEXED, page_number UNINDEXED,
+                        filename UNINDEXED, page_number UNINDEXED, source_location UNINDEXED,
                         tokenize='unicode61 remove_diacritics 2'
                     )"""
                 )
+                if rebuild_fts:
+                    conn.execute(
+                        """INSERT INTO chunks_fts
+                           (content, chunk_id, document_id, filename, page_number, source_location)
+                           SELECT c.content, c.id, c.document_id, d.filename,
+                                  CAST(c.page_number AS TEXT), c.source_location
+                           FROM chunks c JOIN documents d ON d.id=c.document_id"""
+                    )
             except sqlite3.OperationalError as exc:
                 raise RuntimeError("SQLite FTS5 is required. Use a Python build with FTS5 enabled.") from exc
 
@@ -137,14 +157,22 @@ class Database:
             )
             for chunk in chunks:
                 conn.execute(
-                    """INSERT INTO chunks (id, document_id, page_number, chunk_index, content, created_at)
-                       VALUES (?, ?, ?, ?, ?, ?)""",
-                    (chunk["id"], document["id"], chunk["page_number"], chunk["chunk_index"], chunk["content"], document["uploaded_at"]),
+                    """INSERT INTO chunks
+                       (id, document_id, page_number, source_location, chunk_index, content, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        chunk["id"], document["id"], chunk["page_number"], chunk["source_location"],
+                        chunk["chunk_index"], chunk["content"], document["uploaded_at"],
+                    ),
                 )
                 conn.execute(
-                    """INSERT INTO chunks_fts (content, chunk_id, document_id, filename, page_number)
-                       VALUES (?, ?, ?, ?, ?)""",
-                    (chunk["content"], chunk["id"], document["id"], document["filename"], str(chunk["page_number"])),
+                    """INSERT INTO chunks_fts
+                       (content, chunk_id, document_id, filename, page_number, source_location)
+                       VALUES (?, ?, ?, ?, ?, ?)""",
+                    (
+                        chunk["content"], chunk["id"], document["id"], document["filename"],
+                        str(chunk["page_number"]), chunk["source_location"],
+                    ),
                 )
 
     def find_by_hash(self, sha256: str) -> dict[str, Any] | None:
@@ -170,8 +198,9 @@ class Database:
         match_query = " OR ".join(f'"{term.replace(chr(34), "")}"' for term in terms[:20])
         with self.connect() as conn:
             params: list[Any] = [match_query]
-            sql = """SELECT f.chunk_id, f.document_id, f.filename, CAST(f.page_number AS INTEGER) AS page_number,
-                            f.content, bm25(chunks_fts) AS rank
+            sql = """SELECT f.chunk_id, f.document_id, f.filename,
+                            CAST(f.page_number AS INTEGER) AS page_number,
+                            f.source_location, f.content, bm25(chunks_fts) AS rank
                      FROM chunks_fts f WHERE chunks_fts MATCH ?"""
             if document_ids:
                 placeholders = ",".join("?" for _ in document_ids)
@@ -191,7 +220,7 @@ class Database:
             raise ValueError("Chunk offset cannot be negative.")
         with self.connect() as conn:
             rows = conn.execute(
-                """SELECT id, document_id, page_number, chunk_index, content
+                """SELECT id, document_id, page_number, source_location, chunk_index, content
                    FROM chunks WHERE document_id=?
                    ORDER BY page_number, chunk_index LIMIT ? OFFSET ?""",
                 (document_id, limit, offset),
@@ -242,8 +271,8 @@ class Database:
         from app.services.embeddings import cosine_similarity
         if not query_vector:
             return []
-        sql = """SELECT c.id AS chunk_id, c.document_id, d.filename, c.page_number, c.content,
-                        e.vector_json
+        sql = """SELECT c.id AS chunk_id, c.document_id, d.filename, c.page_number,
+                        c.source_location, c.content, e.vector_json
                  FROM chunk_embeddings e
                  JOIN chunks c ON c.id=e.chunk_id
                  JOIN documents d ON d.id=c.document_id"""
