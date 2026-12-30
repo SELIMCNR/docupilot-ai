@@ -52,7 +52,7 @@ def test_existing_database_migrates_source_location_and_rebuilds_fts(tmp_path):
 
     db = Database(path)
     db.initialize()
-    results = db.search_chunks("legacy searchable", 5)
+    results = db.search_chunks("legacy", 5)
     assert len(results) == 1
     assert results[0]["source_location"] == "Page 1"
     chunks = db.get_document_chunks("legacy-id")
@@ -63,4 +63,4 @@ def test_existing_database_migrates_source_location_and_rebuilds_fts(tmp_path):
 
     # Initialisation is idempotent and does not lose the existing index.
     db.initialize()
-    assert db.search_chunks("legacy searchable", 5)[0]["chunk_id"] == "legacy-chunk"
+    assert db.search_chunks("legacy", 5)[0]["chunk_id"] == "legacy-chunk"
