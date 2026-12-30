@@ -7,7 +7,8 @@ from fastapi import FastAPI, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import JSONResponse, Response
 
 from app import __version__
-from app.config import Settings, settings as default_settings
+from app.config import Settings
+from app.config import settings as default_settings
 from app.db import Database
 from app.schemas import AskRequest, CompareRequest, SearchRequest
 from app.services.compare import compare_documents
